@@ -34,8 +34,8 @@ use wayland_client::backend::ObjectId;
 use wayland_client::globals::{GlobalList, registry_queue_init};
 use wayland_client::protocol::{
     wl_buffer::WlBuffer, wl_compositor::WlCompositor, wl_keyboard::WlKeyboard, wl_pointer::WlPointer,
-    wl_region::WlRegion, wl_seat::WlSeat, wl_shm, wl_shm::WlShm, wl_subcompositor::WlSubcompositor,
-    wl_subsurface::WlSubsurface, wl_surface::WlSurface,
+    wl_region::WlRegion, wl_seat::WlSeat, wl_shm, wl_shm::WlShm, wl_shm_pool::WlShmPool,
+    wl_subcompositor::WlSubcompositor, wl_subsurface::WlSubsurface, wl_surface::WlSurface,
 };
 use wayland_client::{Connection, EventQueue, Proxy, QueueHandle};
 use wayland_protocols::wp::cursor_shape::v1::client::{
@@ -80,6 +80,9 @@ const SHADOW: f32 = 20.0;
 const EDGE: f32 = 8.0;
 /// Distance between the pointer and the panel.
 const AWAY: f32 = 18.0;
+/// New words wait this long for each other. Each picture holds up the model for about a millisecond, and nobody reads 120
+/// words per second one by one. The first words and the finished text never wait.
+const PACE: Duration = Duration::from_millis(33);
 /// How long the panel waits for the first word, or for the position of the pointer, before it appears without.
 const PATIENCE: Duration = Duration::from_millis(250);
 /// Counted from the moment when the cover is there, because a busy desktop may need long for that.
@@ -100,7 +103,10 @@ const TEXT_TYPES: [&str; 5] = [
 
 /// A picture shared with the compositor.
 struct Frame {
+    /// Has room for a larger picture, so that a growing panel does not need new memory for every line. What is never
+    /// used takes none.
     map: MmapMut,
+    pool: WlShmPool,
     buffer: WlBuffer,
     size: (usize, usize),
     /// The compositor still reads it.
@@ -110,6 +116,7 @@ struct Frame {
 impl Drop for Frame {
     fn drop(&mut self) {
         self.buffer.destroy();
+        self.pool.destroy();
     }
 }
 
@@ -175,6 +182,9 @@ struct View {
     /// The panel is only a farewell until this moment.
     until: Option<Instant>,
     dirty: bool,
+    /// When the last picture was drawn, and when the words since then are due.
+    drawn: Option<Instant>,
+    due: Option<Instant>,
     waiting: bool,
 }
 
@@ -289,7 +299,7 @@ impl App {
             keyboard: None,
             input: inputs.map(|m| m.get_text_input(&seat, &qh, ())),
             keys: Keys::default(),
-            blank: Frame::new(&shm, &qh, (1, 1))?,
+            blank: Frame::new(&shm, &qh, (1, 1), 4)?,
             frames: Vec::new(),
             offers: HashMap::new(),
             primary: None,
@@ -410,6 +420,8 @@ impl App {
             copy_when_done: false,
             until: None,
             dirty: true,
+            drawn: None,
+            due: None,
             waiting: false,
         };
         if mistake.is_some() {
@@ -583,8 +595,15 @@ impl App {
         }
         v.note.clone_from(&answer.error);
         let copy = answer.done && v.copy_when_done;
+        match v
+            .drawn
+            .map(|t| t + PACE)
+            .filter(|t| !answer.done && *t > Instant::now())
+        {
+            Some(soon) => v.due = Some(soon),
+            None => v.dirty = true,
+        }
         v.answer = answer;
-        v.dirty = true;
         if copy {
             self.copy();
         }
@@ -684,7 +703,9 @@ impl App {
                 self.translate(selected);
             }
         }
-        if let Some(v) = &self.view {
+        if let Some(v) = &mut self.view {
+            v.dirty |= v.due.take_if(|t| *t <= now).is_some();
+            next = next.into_iter().chain(v.due).min();
             let age = now - v.opened;
             let ready = v.typing || v.note.is_some() || !v.shown.is_empty() || age >= PATIENCE;
             let covered = v.covered.map_or(Duration::ZERO, |t| now - t);
@@ -908,6 +929,7 @@ impl App {
         v.cover.commit();
         v.dirty = false;
         v.waiting = true;
+        (v.drawn, v.due) = (Some(Instant::now()), None);
         Ok(())
     }
 }
@@ -919,12 +941,16 @@ fn free_frame<'a>(
     qh: &QueueHandle<App>,
     size: (usize, usize),
 ) -> Res<&'a mut Frame> {
-    let free = frames.iter().position(|f| f.size == size && !f.busy.load(SeqCst));
+    let bytes = size.0 * size.1 * 4;
+    let free = frames.iter().position(|f| f.map.len() >= bytes && !f.busy.load(SeqCst));
     let index = match free {
-        Some(index) => index,
+        Some(index) => {
+            frames[index].resize(qh, size);
+            index
+        }
         None => {
             frames.retain(|f| f.busy.load(SeqCst));
-            frames.push(Frame::new(shm, qh, size)?);
+            frames.push(Frame::new(shm, qh, size, bytes * 2)?);
             frames.len() - 1
         }
     };
@@ -948,31 +974,42 @@ fn paint_panel(canvas: &mut Canvas, colors: &Colors, scale: f32, area: [f32; 4])
     canvas.round([x, y, w, h], RADIUS * scale, 1.0, colors.background);
 }
 
+fn picture(pool: &WlShmPool, qh: &QueueHandle<App>, size: (usize, usize), busy: &Arc<AtomicBool>) -> WlBuffer {
+    let (w, h) = (size.0 as i32, size.1 as i32);
+    pool.create_buffer(0, w, h, w * 4, wl_shm::Format::Argb8888, qh, busy.clone())
+}
+
 impl Frame {
-    fn new(shm: &WlShm, qh: &QueueHandle<App>, size: (usize, usize)) -> Res<Self> {
-        let bytes = size.0 * size.1 * 4;
+    fn new(shm: &WlShm, qh: &QueueHandle<App>, size: (usize, usize), bytes: usize) -> Res<Self> {
         let file = memfd_create("sokuvert", MemfdFlags::CLOEXEC)?;
         ftruncate(&file, bytes as u64)?;
         // SAFETY: a new file of our own. The compositor only reads it, and is not reading while `busy` is false.
         let map = unsafe { MmapMut::map_mut(&file)? };
         let pool = shm.create_pool(file.as_fd(), i32::try_from(bytes)?, qh, ());
         let busy = Arc::new(AtomicBool::new(false));
-        let (w, h) = (size.0 as i32, size.1 as i32);
-        let buffer = pool.create_buffer(0, w, h, w * 4, wl_shm::Format::Argb8888, qh, busy.clone());
-        pool.destroy();
         Ok(Self {
             map,
-            buffer,
+            buffer: picture(&pool, qh, size, &busy),
+            pool,
             size,
             busy,
         })
+    }
+
+    /// Gives the same memory another shape. The compositor must not be reading it.
+    fn resize(&mut self, qh: &QueueHandle<App>, size: (usize, usize)) {
+        if self.size != size {
+            self.buffer.destroy();
+            self.buffer = picture(&self.pool, qh, size, &self.busy);
+            self.size = size;
+        }
     }
 
     fn pixels(&mut self) -> &mut [u32] {
         // SAFETY: any four bytes are a valid number, and a mapping starts at a page.
         let (before, pixels, after) = unsafe { self.map.align_to_mut::<u32>() };
         assert!(before.is_empty() && after.is_empty());
-        pixels
+        &mut pixels[..self.size.0 * self.size.1]
     }
 }
 

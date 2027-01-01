@@ -383,6 +383,26 @@ impl Canvas<'_> {
         *pixel = mix(255, 24) << 24 | mix(r, 16) << 16 | mix(g, 8) << 8 | mix(b, 0);
     }
 
+    /// Blends one color over a part of a row that is known to be inside.
+    fn fill(&mut self, columns: Range<i32>, row: i32, [r, g, b, a]: [u32; 4]) {
+        let start = row as usize * self.width;
+        let Some(part) = self
+            .pixels
+            .get_mut(start + columns.start as usize..start + columns.end as usize)
+        else {
+            return;
+        };
+        if a == 255 {
+            part.fill(255 << 24 | r << 16 | g << 8 | b);
+        } else if a > 0 {
+            let keep = 255 - a;
+            for pixel in part {
+                let mix = |new: u32, shift: u32| (new * a + (*pixel >> shift & 255) * keep + 127) / 255;
+                *pixel = mix(255, 24) << 24 | mix(r, 16) << 16 | mix(g, 8) << 8 | mix(b, 0);
+            }
+        }
+    }
+
     fn picture(&mut self, p: &Picture, left: i32, top: i32, Color([r, g, b, a]): Color) {
         if p.width == 0 {
             return;
@@ -412,17 +432,24 @@ impl Canvas<'_> {
         );
         for row in rows.start.max(self.rows.start)..rows.end.min(self.rows.end) {
             let dy = (y + radius - row as f32 - 0.5).max(row as f32 + 0.5 - (y + h - radius));
-            for column in ((x - soft).floor() as i32).max(0)..((x + w + soft).ceil() as i32).min(columns) {
-                let dx = (x + radius - column as f32 - 0.5).max(column as f32 + 0.5 - (x + w - radius));
+            let opacity = |dx: f32| {
                 let distance = dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0) - radius;
                 let cover = (0.5 - distance / soft).clamp(0.0, 1.0);
                 let cover = if soft > 1.0 { cover * cover } else { cover };
-                self.blend(
-                    column,
-                    row,
-                    [ink[0], ink[1], ink[2], (f32::from(a) * cover).round() as u32],
-                );
+                (f32::from(a) * cover).round() as u32
+            };
+            // Only the ends of a row change from pixel to pixel. Everything from `same` on inwards looks alike, and
+            // that is nearly all of a panel, so it is worth filling at once.
+            let full = radius - soft / 2.0;
+            let same = dy.max(full).min(0.0);
+            let whole = ((x - soft).floor() as i32).max(0)..((x + w + soft).ceil() as i32).min(columns);
+            let left = ((x + radius - same - 0.5).ceil() as i32).clamp(whole.start, whole.end.max(whole.start));
+            let right = ((x + w - radius + same - 0.5).floor() as i32 + 1).clamp(left, whole.end.max(left));
+            for column in (whole.start..left).chain(right..whole.end) {
+                let dx = (x + radius - column as f32 - 0.5).max(column as f32 + 0.5 - (x + w - radius));
+                self.blend(column, row, [ink[0], ink[1], ink[2], opacity(dx)]);
             }
+            self.fill(left..right, row, [ink[0], ink[1], ink[2], opacity(same)]);
         }
     }
 }
@@ -499,6 +526,59 @@ mod tests {
             (0xffff_0000, 0xffff_0000, 0xff00_0000)
         );
         assert_eq!(pixels[73], 0xff00_0080);
+    }
+
+    /// The same picture, but every pixel is worked out by itself.
+    fn slow_round(canvas: &mut Canvas, [x, y, w, h]: [f32; 4], radius: f32, soft: f32, Color([r, g, b, a]): Color) {
+        for row in canvas.rows.clone() {
+            for column in 0..canvas.width as i32 {
+                let (px, py) = (column as f32 + 0.5, row as f32 + 0.5);
+                let (dx, dy) = (
+                    (x + radius - px).max(px - (x + w - radius)),
+                    (y + radius - py).max(py - (y + h - radius)),
+                );
+                let distance = dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0) - radius;
+                let cover = (0.5 - distance / soft).clamp(0.0, 1.0);
+                let cover = if soft > 1.0 { cover * cover } else { cover };
+                let opacity = (f32::from(a) * cover).round() as u32;
+                canvas.blend(column, row, [r.into(), g.into(), b.into(), opacity]);
+            }
+        }
+    }
+
+    #[test]
+    fn filling_at_once_gives_the_same_picture() {
+        let size = (97, 61);
+        for (area, radius, soft, opacity) in [
+            ([20.0, 15.0, 55.0, 30.0], 9.0, 1.0, 255),
+            ([20.5, 14.3, 55.2, 30.9], 9.5, 1.0, 102),
+            ([24.0, 20.0, 48.0, 22.0], 9.0, 26.0, 150),
+            ([30.0, 25.0, 30.0, 8.0], 3.0, 20.0, 150),
+            ([-12.0, -5.0, 140.0, 80.0], 9.0, 1.0, 230),
+            ([40.3, 10.0, 1.5, 33.0], 0.0, 1.0, 255),
+            ([10.0, 30.0, 60.0, 1.0], 0.0, 1.0, 120),
+        ] {
+            let color = Color([200, 90, 40, opacity]);
+            let (mut fast, mut slow) = (vec![0x8010_2030; size.0 * size.1], vec![0x8010_2030; size.0 * size.1]);
+            Canvas {
+                pixels: &mut fast,
+                width: size.0,
+                rows: 0..size.1 as i32,
+            }
+            .round(area, radius, soft, color);
+            slow_round(
+                &mut Canvas {
+                    pixels: &mut slow,
+                    width: size.0,
+                    rows: 0..size.1 as i32,
+                },
+                area,
+                radius,
+                soft,
+                color,
+            );
+            assert!(fast == slow, "{area:?} {radius} {soft}");
+        }
     }
 
     #[test]
