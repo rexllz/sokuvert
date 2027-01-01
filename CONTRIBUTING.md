@@ -41,4 +41,4 @@ before and after with the [example](docs/engine.md#measure-it), on a quiet compu
 For a change to the panel, try it on a Wayland session and say what you tried:
 select and copy, click elsewhere, type with an input method, and a text that is
 longer than the screen. Rules for single programs or window titles do not
-belong here. Keep both READMEs true.
+belong here. Keep both READMEs and both guides true.

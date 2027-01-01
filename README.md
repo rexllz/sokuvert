@@ -4,22 +4,27 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-0b76b8" alt="License: MIT"></a>
   <a href="#install"><img src="https://img.shields.io/badge/platform-Linux%20%C2%B7%20Wayland-3d6f86" alt="Platform: Linux with Wayland"></a>
   <a href="Cargo.toml"><img src="https://img.shields.io/badge/language-Rust-c2562d" alt="Written in Rust"></a>
+  <a href="https://github.com/rexllz/sokuvert/actions/workflows/checks.yml"><img src="https://img.shields.io/github/actions/workflow/status/rexllz/sokuvert/checks.yml?branch=main&amp;label=checks" alt="Automated checks"></a>
 </p>
 
 <p align="center">
   <a href="README.zh.md">简体中文</a> ·
   <a href="#install">Install</a> ·
   <a href="#use-it">Use it</a> ·
-  <a href="#settings">Settings</a> ·
+  <a href="docs/guide.md">Guide</a> ·
   <a href="#how-fast-it-is">Speed</a> ·
   <a href="SECURITY.md">Privacy</a>
 </p>
 
 ## What is sokuvert?
 
-For people who read and write both Chinese and English on Linux. Select text in
-any program, press a key, and the translation appears next to the pointer. The
-model runs on your processor. Nothing you select or type leaves the computer.
+Read Chinese or English text in the other language without leaving the program you are in.
+
+1. **Select** text anywhere.
+2. **Press** your shortcut. The translation appears next to the pointer.
+3. **Click** it to copy, or click anywhere else to close it.
+
+It runs on your processor, offline. Nothing you select or type leaves the computer.
 
 <p align="center"><img src="docs/selection.png" alt="Three selected lines of English release notes, with their Chinese translation in a small dark panel below the pointer" width="640"></p>
 
@@ -63,27 +68,12 @@ Alt+Shift+T repeat=false { spawn "sokuvert" "type"; }
 Write the full path, usually `~/.cargo/bin/sokuvert`, if the compositor does not find it.
 `repeat=false` matters, because the same key also closes the panel.
 
-| Command | What it does |
-| --- | --- |
-| `sokuvert` | Translates the selected text. Chinese becomes English, everything else Chinese. |
-| `sokuvert type` | Opens a field and translates while you type. Works with input methods. |
-| `sokuvert print [TEXT]` | Prints the translation of the text, or of the standard input. |
-| `sokuvert stop` | Ends the background program and frees its memory. |
-
-In the panel:
-
-| Action | Result |
-| --- | --- |
-| Click the translation, or press Enter or Ctrl+C | Copies it and closes the panel |
-| Click elsewhere, or press Esc or the same shortcut | Closes the panel |
-| Turn the wheel, or press Page Up or Page Down | Scrolls a long translation |
-| Shift+Enter in the field | Starts a new line |
+`Alt+T` translates the selection. `Alt+Shift+T` opens a field that translates while you type:
 
 <p align="center"><img src="docs/typing.png" alt="A Chinese sentence in the typing field with its English translation below" width="640"></p>
 
-The first use starts a background program that keeps the model in memory. It
-ends by itself after 15 minutes without use. If the clipboard still holds a
-translation from it, it only frees the model and ends once you copy something else.
+In both, Enter copies and Esc closes. In a terminal, use `sokuvert print "some text"`.
+The [guide](docs/guide.md) lists all keys, commands and settings.
 
 ## What to expect
 
@@ -94,30 +84,6 @@ games or trades. Check anything that matters.
 It knows only Chinese and English. For text in another script the panel says so
 instead of making something up. French or German selections are sent to the
 model and give poor results.
-
-## Settings
-
-All settings are optional and go into `~/.config/sokuvert/config`. A change
-counts from the next time the panel opens.
-
-```ini
-# dark, light, or auto to follow the desktop
-theme = auto
-font-size = 15
-# Colors as #rrggbb or #rrggbbaa
-background = #282828f5
-text = #ebdbb2
-muted = #928374
-accent = #a9b665
-# Minutes until an unused background program ends
-keep-minutes = 15
-# Processor cores to use. The default is three quarters of them.
-threads = 6
-# A command for selections in other scripts, such as Japanese or Russian, instead of a note in the panel
-other = my-other-translator --from-selection
-# Another place for the model file
-model = /data/models/rikai-0.5b-q4_k_m.gguf
-```
 
 ## How fast it is
 
