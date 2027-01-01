@@ -94,6 +94,8 @@ accent = #a9b665
 keep-minutes = 15
 # 使用的处理器核心数，默认是四分之三
 threads = 6
+# 选中日文、俄文等其他文字时，不显示提示，改为执行这个命令
+other = my-other-translator --from-selection
 # 模型文件放在别处
 model = /data/models/rikai-0.5b-q4_k_m.gguf
 ```

@@ -33,5 +33,6 @@ your user can reach. It accepts three orders: translate the selection, open the
 field, and stop. No text goes through it.
 
 It starts `fc-match` to find fonts and `busctl` to ask the desktop for its dark
-or light preference. The model file is data. A damaged file is rejected, but use
+or light preference. It also starts the command in your `other` setting, if there is
+one. The model file is data. A damaged file is rejected, but use
 only model files that you trust.

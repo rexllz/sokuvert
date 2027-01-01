@@ -35,6 +35,8 @@ pub struct Config {
     pub keep: Duration,
     pub threads: Option<usize>,
     pub model: PathBuf,
+    /// The command to start instead of the panel if the selected text is neither Chinese nor English.
+    pub other: Option<String>,
 }
 
 /// A folder from the XDG rules: the variable if it is set to a full path, otherwise the usual place at home.
@@ -66,6 +68,7 @@ impl Config {
             keep: Duration::from_secs(15 * 60),
             threads: None,
             model: folder("XDG_DATA_HOME", ".local/share")?.join("rikai-0.5b-q4_k_m.gguf"),
+            other: None,
         })
     }
 
@@ -113,6 +116,7 @@ impl Config {
                 "keep-minutes" => self.keep = Duration::from_secs_f32(number(0.0, 100_000.0)? * 60.0),
                 "threads" => self.threads = Some(number(1.0, 256.0)? as usize),
                 "model" => self.model = PathBuf::from(value),
+                "other" => self.other = Some(value.into()).filter(|v: &String| !v.is_empty()),
                 _ => return Err(wrong().into()),
             }
         }
@@ -139,12 +143,13 @@ mod tests {
     #[test]
     fn reads_settings_and_names_mistakes() {
         let mut c = Config::standard().unwrap();
-        c.read("# mine\n\ntheme = light\naccent=#a9b665\n background = #282828f0\nkeep-minutes = 0.5\nfont-size=17")
+        c.read("# mine\n\ntheme = light\naccent=#a9b665\n background = #282828f0\nkeep-minutes = 0.5\nfont-size=17\nother = a --b=c")
             .unwrap();
         assert_eq!(c.colors(true).accent, Color([0xa9, 0xb6, 0x65, 255]));
         assert_eq!(c.colors(true).background, Color([0x28, 0x28, 0x28, 0xf0]));
         assert_eq!(c.colors(true).text, LIGHT.text);
         assert_eq!((c.keep, c.font_size), (Duration::from_secs(30), 17.0));
+        assert_eq!(c.other.as_deref(), Some("a --b=c"));
         for wrong in [
             "text = blue",
             "accent = #12é45",

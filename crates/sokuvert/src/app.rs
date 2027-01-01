@@ -264,6 +264,14 @@ impl App {
 
     fn open(&mut self, typing: bool) {
         self.close();
+        let selected = (!typing).then(|| self.read(self.primary.clone()));
+        if let (Some(Ok(text)), Some(other)) = (&selected, &self.config.other)
+            && Language::is_other(text)
+            && let Ok(mut command) = Command::new("sh").args(["-c", other]).stdin(Stdio::null()).spawn()
+        {
+            std::thread::spawn(move || command.wait());
+            return;
+        }
         ask_theme(&self.dark);
         let qh = &self.handle;
         let cover = self.compositor.create_surface(qh, ());
@@ -313,15 +321,14 @@ impl App {
             dirty: true,
             waiting: false,
         };
-        if !typing {
-            match self.read(self.primary.clone()) {
-                Ok(text) if !text.trim().is_empty() => {
-                    view.source = text.trim().replace("\r\n", "\n");
-                    view.asked = self.worker.ask(view.source.clone());
-                }
-                Ok(_) => view.note = Some("Select some text first.".into()),
-                Err(e) => view.note = Some(format!("The selected text could not be read: {e}")),
+        match selected {
+            None => {}
+            Some(Ok(text)) if !text.trim().is_empty() => {
+                view.source = text.trim().replace("\r\n", "\n");
+                view.asked = self.worker.ask(view.source.clone());
             }
+            Some(Ok(_)) => view.note = Some("Select some text first.".into()),
+            Some(Err(e)) => view.note = Some(format!("The selected text could not be read: {e}")),
         }
         self.view = Some(view);
     }

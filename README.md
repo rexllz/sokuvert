@@ -113,6 +113,8 @@ accent = #a9b665
 keep-minutes = 15
 # Processor cores to use. The default is three quarters of them.
 threads = 6
+# A command for selections in other scripts, such as Japanese or Russian, instead of a note in the panel
+other = my-other-translator --from-selection
 # Another place for the model file
 model = /data/models/rikai-0.5b-q4_k_m.gguf
 ```
