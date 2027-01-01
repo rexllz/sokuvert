@@ -23,9 +23,13 @@ If you copy before the translation is complete, it is copied as soon as it is do
 | `sokuvert type` | Opens a field and translates while you type. Works with input methods. |
 | `sokuvert captions` | Starts subtitles for what the computer plays, or ends them. |
 | `sokuvert print [TEXT]` | Prints the translation of the text, or of the standard input. |
+| `sokuvert print --to fr [TEXT]` | The same, into French this time. |
 | `sokuvert setup` | Downloads the translation model. The first time, it takes the language of your desktop as yours. |
-| `sokuvert setup --into de` | Translates everything into German from now on, and German into English. A second code replaces English. |
 | `sokuvert setup captions` | Downloads the two speech models for subtitles. Needs `tar` and `bzip2`. |
+| `sokuvert language` | Shows your language, and all that you can choose. |
+| `sokuvert language de` | Translates everything into German from now on, and German into English. A second code replaces English. |
+| `sokuvert status` | Shows what is set up, and whether this desktop can show the panel. |
+| `sokuvert bench` | Measures how fast this computer translates. Takes about ten seconds. |
 | `sokuvert stop` | Ends the background program and frees its memory. |
 | `sokuvert serve` | Is the background program. Start it yourself only to read its messages. |
 
@@ -65,7 +69,7 @@ accent = #a9b665
 keep-minutes = 15
 # Processor cores to use. The default is three quarters of them.
 threads = 6
-# Your language, and the one that it is translated into. This goes before `sokuvert setup --into`.
+# Your language, and the one that it is translated into. This goes before `sokuvert language`.
 into = de en
 # Languages with Latin letters that you meet often. They are recognized in shorter texts.
 languages = fr es
@@ -79,7 +83,7 @@ model = /data/models/hy-mt3-1.8b-1.25bit.gguf
 
 | What you see | What to do |
 | --- | --- |
-| Nothing appears | Run `sokuvert stop`, then `sokuvert serve` in a terminal, and press the shortcut again. It prints what is wrong. |
+| Nothing appears | Run `sokuvert status`. If all is ready, run `sokuvert stop`, then `sokuvert serve` in a terminal, and press the shortcut again. It prints what is wrong. |
 | "Select some text first." | The program does not share its selection. Copy the text, run `sokuvert type` and paste it. |
 | "The speech model is missing." | Run `sokuvert setup captions`. |
 | "The model is missing." | Run `sokuvert setup`. |

@@ -1,7 +1,7 @@
 //! Downloads the models. This is the only part that uses the network, and it leaves that to `curl`.
 
 use crate::{Res, config};
-use config::{Config, choice, read_readers, readers, usual};
+use config::{Config, choice, read_readers, usual};
 use sha2::{Digest, Sha256};
 use sokuvert_speech::{FILES, OTHER_FILES};
 use std::io::Read;
@@ -134,21 +134,28 @@ pub fn run_captions(config: &Config) -> Res<()> {
     Ok(())
 }
 
-/// Downloads the translation model. `codes` are the languages to translate into, if the reader names any.
-pub fn run(codes: &[&str]) -> Res<()> {
+/// Sets what everything is translated into, and what that language itself is translated into.
+pub fn choose(codes: &[&str]) -> Res<()> {
+    let [first, second] = read_readers(codes.iter().copied())?;
     let file = choice()?;
-    let wish = (!codes.is_empty())
-        .then(|| read_readers(codes.iter().copied()))
-        .transpose()?;
     fs::create_dir_all(file.parent().ok_or("the folder for data has no name")?)?;
-    // The language of the desktop is written down, because shortcuts can start programs without knowing it.
-    if let Some([first, second]) = wish.or_else(|| (!file.exists()).then(|| readers(usual(), None))) {
-        let text = format!(
-            "# Written by `sokuvert setup`.\ninto = {} {}\n",
-            first.code(),
-            second.code()
-        );
-        fs::write(&file, text)?;
+    let text = format!(
+        "# Written by `sokuvert language`.\ninto = {} {}\n",
+        first.code(),
+        second.code()
+    );
+    fs::write(&file, text)?;
+    if Config::load()?.into != [first, second] {
+        return Err("the line `into` in ~/.config/sokuvert/config counts more. Change or remove it.".into());
+    }
+    Ok(())
+}
+
+/// Downloads the translation model.
+pub fn run() -> Res<()> {
+    if !choice()?.exists() {
+        // The language of the desktop is written down, because shortcuts can start programs without knowing it.
+        choose(&[usual().code()])?;
     }
     let config = Config::load()?;
     let model = &config.model;
@@ -158,10 +165,20 @@ pub fn run(codes: &[&str]) -> Res<()> {
         let part = model.with_extension("part");
         fetch(MODEL, &part, SIZE, SHA256)?;
         fs::rename(&part, model)?;
+    } else if !is_right(model, SIZE, SHA256)? {
+        return Err(format!(
+            "{} is another or a damaged file. Remove it and try again.",
+            model.display()
+        )
+        .into());
     }
-    let [first, second] = config.into.map(|l| l.name());
-    println!("Ready. Everything is translated into {first}, and {first} into {second}.");
-    println!("Another language: sokuvert setup --into CODE");
+    println!("Ready. {}", direction(&config));
+    println!("Another language: sokuvert language CODE");
     println!("Try it: select some text and run: sokuvert");
     Ok(())
+}
+
+pub fn direction(config: &Config) -> String {
+    let [first, second] = config.into.map(|l| l.name());
+    format!("Everything is translated into {first}, and {first} into {second}.")
 }

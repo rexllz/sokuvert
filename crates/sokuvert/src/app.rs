@@ -851,6 +851,28 @@ impl Frame {
     }
 }
 
+/// What the desktop lacks that the panel needs, by the names of the Wayland protocols.
+pub fn lacks() -> Res<Vec<&'static str>> {
+    let connection = Connection::connect_to_env().map_err(|e| format!("cannot connect to a Wayland desktop: {e}"))?;
+    let (globals, _queue) = registry_queue_init::<App>(&connection)?;
+    let all = globals.contents().clone_list();
+    let needed = [
+        ("wl_compositor", 4),
+        ("wl_subcompositor", 1),
+        ("wl_shm", 1),
+        ("wl_seat", 5),
+        ("zwlr_layer_shell_v1", 1),
+        ("ext_data_control_manager_v1", 1),
+        ("wp_viewporter", 1),
+    ];
+    let has = |name: &str, version| all.iter().any(|g| g.interface == name && g.version >= version);
+    Ok(needed
+        .into_iter()
+        .filter(|&(name, version)| !has(name, version))
+        .map(|(name, _)| name)
+        .collect())
+}
+
 /// Runs the background program until it is told to stop or was not used for a while.
 pub fn serve(config: Config, socket: &Path) -> Res<()> {
     let connection = Connection::connect_to_env().map_err(|e| format!("cannot connect to a Wayland desktop: {e}"))?;

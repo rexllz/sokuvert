@@ -2,8 +2,10 @@
 
 use std::ops::Range;
 
-/// The aim for a piece in quarter words. A letter of an alphabet counts one, a Chinese character three.
-const SIZE: usize = 1000;
+/// The most for a piece in quarter words. A letter of an alphabet counts one, a Chinese character three. Smaller pieces
+/// are done sooner, because more of them share the way to the memory, but the model needs some context. In 130 passages in
+/// five directions, 500 gave translations as good as 1000, and 250 slightly worse ones.
+const SIZE: usize = 500;
 
 fn weight(c: char) -> usize {
     if c < '\u{2e80}' { 1 } else { 3 }
@@ -30,8 +32,11 @@ fn fitness(before: char, gap: &str, after: Option<char>) -> u32 {
 /// The places of the pieces in `text`. Only white space lies between them.
 pub fn cut(text: &str) -> Vec<Range<usize>> {
     let (mut pieces, mut start) = (Vec::new(), 0);
+    let mut left: usize = text.chars().map(weight).sum();
     while start < text.len() {
         let rest = &text[start..];
+        // All pieces should be done at about the same time, so they get about the same size.
+        let aim = left / left.div_ceil(SIZE).max(1);
         let (mut size, mut best) = (0, None);
         let mut characters = rest.char_indices().peekable();
         while let Some((i, c)) = characters.next() {
@@ -43,19 +48,20 @@ pub fn cut(text: &str) -> Vec<Range<usize>> {
             let gap = &rest[end..][..rest[end..].len() - rest[end..].trim_start().len()];
             let after = rest[end + gap.len()..].chars().next();
             let fit = fitness(c, gap, after);
-            // A late cut is better than an equally good early one.
-            if size >= SIZE / 2 && best.is_none_or(|(_, _, f)| fit >= f) {
-                best = Some((end, end + gap.len(), fit));
+            let far = size.abs_diff(aim);
+            if size >= aim / 2 && best.is_none_or(|(_, _, f, d)| fit > f || fit == f && far <= d) {
+                best = Some((end, end + gap.len(), fit, far));
             }
             while characters.next_if(|(_, c)| c.is_whitespace()).is_some() {
                 size += 1;
             }
         }
         let (end, next) = match best {
-            Some((end, next, _)) if size > SIZE => (end, next),
+            Some((end, next, ..)) if size > SIZE => (end, next),
             _ => (rest.trim_end().len(), rest.len()),
         };
         pieces.push(start..start + end);
+        left -= rest[..next].chars().map(weight).sum::<usize>().min(left);
         start += next;
     }
     pieces
@@ -88,11 +94,11 @@ mod tests {
 
     #[test]
     fn cuts_between_paragraphs_before_sentences_before_words() {
-        let paragraph = "This is a sentence of e.g. 42 letters, v. 2. ".repeat(14);
+        let paragraph = "This is a sentence of e.g. 42 letters, v. 2. ".repeat(9);
         let text = format!("{}\n\n  {}", paragraph.trim(), paragraph.trim());
         assert_eq!(check(&text), [paragraph.trim(), paragraph.trim()]);
         for piece in check(&"The gate is locked at night. Ask for the key! ".repeat(60)) {
-            assert!(piece.ends_with(['.', '!']) && piece.len() > SIZE / 2, "{piece}");
+            assert!(piece.ends_with(['.', '!']) && piece.len() > SIZE / 3, "{piece}");
         }
         for piece in check(&"大门晚上上锁。请向守卫要钥匙！".repeat(60)) {
             assert!(piece.ends_with(['。', '！']), "{piece}");

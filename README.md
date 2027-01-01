@@ -46,8 +46,9 @@ sokuvert setup
 sokuvert print "この店はどこですか。"
 ```
 
-`setup` downloads the model and takes the language of your desktop as yours. The last command should ask where this shop
-is, in your language.
+`setup` downloads the model and takes the language of your desktop as yours. `sokuvert language de` changes that, here to
+German. The last command should ask where this shop is, in your language. `sokuvert status` shows what is set up and
+whether your desktop can show the panel.
 
 To remove everything again:
 
@@ -79,12 +80,14 @@ The [guide](docs/guide.md) lists all keys, commands and settings.
 ### Languages
 
 sokuvert notices by itself what language a text is in. Everything becomes your language, and your language becomes English,
-or Chinese if yours is English. To choose others:
+or Chinese if yours is English. `sokuvert language` shows the choice, and with a code it changes it:
 
 ```sh
-sokuvert setup --into de       # everything into German, German into English
-sokuvert setup --into en es    # everything into English, English into Spanish
+sokuvert language de       # everything into German, German into English
+sokuvert language en es    # everything into English, English into Spanish
 ```
+
+For a single text, `sokuvert print --to fr "some text"` translates into another one.
 
 You can read Chinese, Dutch, English, French, German, Italian, Japanese, Korean, Portuguese, Russian, Spanish, Swedish,
 Turkish and Vietnamese. Texts can also be in Arabic, Hindi and many other languages.

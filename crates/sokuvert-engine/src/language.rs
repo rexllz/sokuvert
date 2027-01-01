@@ -87,8 +87,12 @@ impl Language {
         self.names()[2]
     }
 
+    /// Understands codes such as `de`, `DE` and `de-AT`, and the English names.
     pub fn from_code(code: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|l| l.code() == code)
+        let short = code.split(['-', '_']).next().unwrap_or(code);
+        Self::ALL
+            .into_iter()
+            .find(|l| l.code().eq_ignore_ascii_case(short) || l.name().eq_ignore_ascii_case(code))
     }
 
     /// Whether plain drawing from left to right is enough. Arabic and Hindi need more.

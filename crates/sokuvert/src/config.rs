@@ -58,7 +58,7 @@ fn folder(variable: &str, usual: &str) -> Res<PathBuf> {
         .join("sokuvert"))
 }
 
-/// Where `sokuvert setup` writes down the chosen language. The settings themselves belong to the user.
+/// Where `sokuvert language` writes down the choice. The settings themselves belong to the user.
 pub fn choice() -> Res<PathBuf> {
     Ok(folder("XDG_DATA_HOME", ".local/share")?.join("languages"))
 }
@@ -88,7 +88,7 @@ pub fn readers(first: Language, second: Option<Language>) -> [Language; 2] {
 pub fn read_readers<'a>(codes: impl IntoIterator<Item = &'a str>) -> Result<[Language; 2], String> {
     let mut languages = Vec::new();
     for code in codes {
-        let language = Language::from_code(code).ok_or(format!("unknown language: {code}. See: sokuvert help"))?;
+        let language = Language::from_code(code).ok_or(format!("unknown language: {code}. See: sokuvert language"))?;
         if !language.can_be_shown() {
             return Err(format!(
                 "{} cannot be shown yet, so it cannot be translated into",
@@ -236,6 +236,18 @@ mod tests {
         c.read("into = en fr\nlanguages = fr").unwrap();
         assert_eq!(c.target("Où est ce magasin ?"), English);
         assert_eq!(c.target("Where is this shop?"), French);
+    }
+
+    #[test]
+    fn languages_have_codes_and_names() {
+        use Language::*;
+        for codes in [["de", "fr"], ["DE", "French"], ["de-AT", "fr_CA"]] {
+            assert_eq!(read_readers(codes).unwrap(), [German, French], "{codes:?}");
+        }
+        assert_eq!(read_readers(["en"]).unwrap(), [English, Chinese]);
+        for codes in [&["xx"][..], &["ar"], &["de", "de"], &[], &["de", "fr", "it"]] {
+            assert!(read_readers(codes.iter().copied()).is_err(), "{codes:?}");
+        }
     }
 
     #[test]

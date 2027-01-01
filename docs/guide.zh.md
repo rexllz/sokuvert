@@ -23,9 +23,13 @@
 | `sokuvert type` | 打开输入框，边打字边翻译，支持输入法。 |
 | `sokuvert captions` | 打开或关闭电脑声音的实时字幕。 |
 | `sokuvert print [文字]` | 在终端输出译文，也可以从标准输入读取。 |
+| `sokuvert print --to fr [文字]` | 同上，但这一次译成法语。 |
 | `sokuvert setup` | 下载翻译模型。第一次运行时把桌面的语言当作你的语言。 |
-| `sokuvert setup --into zh` | 以后都译成中文，中文译成英语。再写一个代码可以替换英语。 |
 | `sokuvert setup captions` | 下载字幕用的两个语音模型，需要 `tar` 和 `bzip2`。 |
+| `sokuvert language` | 显示你的语言，以及所有可选的语言。 |
+| `sokuvert language zh` | 以后都译成中文，中文译成英语。再写一个代码可以替换英语。 |
+| `sokuvert status` | 显示装好了什么，以及这个桌面能不能显示小窗。 |
+| `sokuvert bench` | 测量这台电脑翻译有多快，大约十秒。 |
 | `sokuvert stop` | 结束后台程序，释放内存。 |
 | `sokuvert serve` | 后台程序本身。只有想看它的报错时才需要手动启动。 |
 
@@ -58,7 +62,7 @@ accent = #a9b665
 keep-minutes = 15
 # 使用的处理器核心数，默认是四分之三
 threads = 6
-# 你的语言，以及你的语言译成什么。优先于 `sokuvert setup --into`
+# 你的语言，以及你的语言译成什么。优先于 `sokuvert language`
 into = zh en
 # 常见的拉丁字母语言，写上后更短的文字也能认出来
 languages = fr es
@@ -72,7 +76,7 @@ model = /data/models/hy-mt3-1.8b-1.25bit.gguf
 
 | 现象 | 怎么办 |
 | --- | --- |
-| 什么都不出现 | 先运行 `sokuvert stop`，再在终端里运行 `sokuvert serve`，然后按快捷键，它会打印出问题。 |
+| 什么都不出现 | 先运行 `sokuvert status`。如果都正常，就运行 `sokuvert stop`，再在终端里运行 `sokuvert serve`，然后按快捷键，它会打印出问题。 |
 | “Select some text first.” | 这个程序没有共享选中的文字。先复制，再运行 `sokuvert type` 粘贴进去。 |
 | “The speech model is missing.” | 运行 `sokuvert setup captions`。 |
 | “The model is missing.” | 运行 `sokuvert setup`。 |

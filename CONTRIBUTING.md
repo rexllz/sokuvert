@@ -17,6 +17,9 @@ problems [privately](SECURITY.md).
 | `crates/sokuvert/src/field.rs` | Editing in the typing field |
 | `crates/sokuvert/src/worker.rs` | The thread that translates |
 | `crates/sokuvert/src/setup.rs` | The download of the models |
+| `crates/sokuvert/src/bench.rs` | The speed test behind `sokuvert bench` |
+| `crates/sokuvert-speech` | Recognizes speech and its language for the subtitles |
+| `package-linux.sh` | Builds the download. Releases are built by the hosted checks, on the oldest system |
 
 ## Check a change
 
@@ -36,7 +39,8 @@ SOKUVERT_MODEL=~/.local/share/sokuvert/hy-mt3-1.8b-1.25bit.gguf \
 ```
 
 A faster kernel must give exactly the same bits as the plain one. Measure
-before and after with the [example](docs/engine.md#measure-it), on a quiet computer.
+before and after with `sokuvert bench` and the [example](docs/engine.md#measure-it), on a quiet computer. After a change of the
+dependencies, update `THIRD-PARTY-LICENSES.txt`.
 
 For a change to the panel, try it on a Wayland session and say what you tried:
 select and copy, click elsewhere, type with an input method, and a text that is

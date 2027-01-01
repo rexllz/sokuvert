@@ -36,7 +36,7 @@ sokuvert setup
 sokuvert print "この店はどこですか。"
 ```
 
-`setup` 会下载模型，并把桌面的语言当作你的语言。桌面是中文时，最后一条命令应该输出 `这家店在哪里？`。桌面是英文但想看中文，就运行 `sokuvert setup --into zh`。
+`setup` 会下载模型，并把桌面的语言当作你的语言。桌面是中文时，最后一条命令应该输出 `这家店在哪里？`。桌面是英文但想看中文，就运行 `sokuvert language zh`。`sokuvert status` 会列出装好了什么，以及你的桌面能不能显示小窗。
 
 完全卸载：
 
@@ -65,12 +65,14 @@ Alt+Shift+T repeat=false { spawn "sokuvert" "type"; }
 
 ### 语言
 
-文字是什么语言会自动判断。所有外语都译成你的语言，你的语言译成英语；如果你的语言就是英语，则译成中文。想换别的：
+文字是什么语言会自动判断。所有外语都译成你的语言，你的语言译成英语；如果你的语言就是英语，则译成中文。`sokuvert language` 显示当前的选择，后面加上语言代码就能更改：
 
 ```sh
-sokuvert setup --into zh       # 都译成中文，中文译成英语
-sokuvert setup --into zh ja    # 都译成中文，中文译成日语
+sokuvert language zh       # 都译成中文，中文译成英语
+sokuvert language zh ja    # 都译成中文，中文译成日语
 ```
+
+只想把一段文字译成别的语言，用 `sokuvert print --to fr "文字"`。
 
 可以译成中文、英语、日语、韩语、法语、德语、西班牙语、葡萄牙语、意大利语、荷兰语、瑞典语、俄语、土耳其语和越南语。原文还可以是阿拉伯语、印地语等更多语言。
 

@@ -116,6 +116,11 @@ impl Translator {
         Ok(translator)
     }
 
+    /// Forgets all texts, as if the model was just loaded.
+    pub fn forget(&mut self) {
+        self.sessions.fill_with(Default::default);
+    }
+
     pub fn threads(&self) -> usize {
         self.model.threads()
     }

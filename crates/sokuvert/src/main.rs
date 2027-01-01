@@ -1,6 +1,7 @@
 //! Translates selected or typed text in a small panel next to the pointer, and speech in subtitles.
 
 mod app;
+mod bench;
 mod config;
 mod field;
 mod listen;
@@ -10,7 +11,7 @@ mod worker;
 
 use app::Order;
 use config::Config;
-use sokuvert_engine::Translator;
+use sokuvert_engine::{Language, Translator};
 use std::io::{IsTerminal, Read, Write};
 use std::os::unix::{net::UnixStream, process::CommandExt};
 use std::process::{Command, ExitCode, Stdio};
@@ -27,17 +28,24 @@ pub type Res<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const HELP: &str = "\
 Translate between many languages, offline.
 
-  sokuvert                 Translate the selected text in a panel next to the pointer
-  sokuvert type            Open a field and translate while you type
-  sokuvert captions        Show subtitles for what the computer plays. Again to end them
-  sokuvert print [TEXT]    Print the translation of TEXT, or of the standard input
-  sokuvert setup           Download the translation model (440 MiB)
-  sokuvert setup captions  Download the speech models for subtitles (359 MiB)
-  sokuvert setup --into de Translate into German, and German into English. A second code replaces English
-                           Choose from: zh en de es fr it ja ko nl pt ru sv tr vi
-  sokuvert stop            End the background program and free its memory
-  sokuvert serve           Be the background program. It starts by itself when needed
+  sokuvert                    Translate the selected text in a panel next to the pointer
+  sokuvert type               Open a field and translate while you type
+  sokuvert captions           Show subtitles for what the computer plays. Again to end them
+  sokuvert print [TEXT]       Print the translation of TEXT, or of the standard input
+           print --to fr ...  The same, into French this time
 
+  sokuvert setup              Download the translation model (440 MiB)
+  sokuvert setup captions     Download the speech models for subtitles (359 MiB)
+  sokuvert language           Show your language, and all there are
+  sokuvert language de        Translate everything into German, and German into English
+  sokuvert language de fr     Translate everything into German, and German into French
+
+  sokuvert status             Show what is set up and whether this desktop works
+  sokuvert bench              Measure how fast this computer translates
+  sokuvert stop               End the background program and free its memory
+  sokuvert serve              Be the background program. It starts by itself when needed
+
+The language of a text or a voice is recognized, so it is never asked for.
 In the panel: click the text to copy it, click elsewhere or press Esc to close.
 ";
 
@@ -97,7 +105,7 @@ fn show(order: Order) -> Res<()> {
     Err("the background program does not answer".into())
 }
 
-fn print(words: &[String]) -> Res<()> {
+fn print(words: &[&str], to: Option<&str>) -> Res<()> {
     let config = Config::load()?;
     let mut text = words.join(" ");
     if words.is_empty() {
@@ -106,13 +114,17 @@ fn print(words: &[String]) -> Res<()> {
         }
         std::io::stdin().read_to_string(&mut text)?;
     }
+    let to = match to {
+        Some(code) => config::read_readers([code])?[0],
+        None => config.target(&text),
+    };
     let model = &config.model;
     if !model.exists() {
         return Err("the model is missing. Run: sokuvert setup".into());
     }
     let mut out = std::io::stdout().lock();
     let mut failed = None;
-    Translator::load(model, config.threads)?.translate(&text, config.target(&text), |part| {
+    Translator::load(model, config.threads)?.translate(&text, to, |part| {
         match out.write_all(part.as_bytes()).and_then(|()| out.flush()) {
             Ok(()) => ControlFlow::Continue(()),
             Err(e) => {
@@ -127,16 +139,69 @@ fn print(words: &[String]) -> Res<()> {
     }
 }
 
+fn status() -> Res<()> {
+    let config = Config::load()?;
+    let file = |ready: bool, command: &str| match ready {
+        true => "ready".to_string(),
+        false => format!("not set up. Run: {command}"),
+    };
+    let recorder = Command::new("pw-record").arg("--version").output().is_ok();
+    let desktop = match app::lacks() {
+        Ok(lacks) if lacks.is_empty() => "has all that the panel needs".into(),
+        Ok(lacks) => format!("does not work, because it lacks {}", lacks.join(", ")),
+        Err(e) => e.to_string(),
+    };
+    println!("sokuvert {}", env!("CARGO_PKG_VERSION"));
+    println!("Language     {}", setup::direction(&config));
+    println!("Translation  {}", file(config.model.exists(), "sokuvert setup"));
+    println!(
+        "Subtitles    {}{}",
+        file(
+            config.speech.exists() && config.other_speech.exists(),
+            "sokuvert setup captions"
+        ),
+        if recorder {
+            ""
+        } else {
+            ". They need pw-record from PipeWire"
+        }
+    );
+    println!("Desktop      {desktop}");
+    println!(
+        "Background   {}",
+        match UnixStream::connect(socket()?) {
+            Ok(_) => "running",
+            Err(_) => "not running. It starts by itself when needed",
+        }
+    );
+    Ok(())
+}
+
 fn run() -> Res<()> {
     let args: Vec<String> = env::args().skip(1).collect();
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         [] => show(Order::Selection),
         ["type"] => show(Order::Type),
         ["captions"] => show(Order::Captions),
-        ["print", ..] => print(&args[1..]),
-        ["setup"] => setup::run(&[]),
+        ["print", "--to", code, words @ ..] => print(words, Some(code)),
+        ["print", words @ ..] => print(words, None),
+        ["setup"] => setup::run(),
         ["setup", "captions"] => setup::run_captions(&Config::load()?),
-        ["setup", "--into", codes @ ..] if !codes.is_empty() => setup::run(codes),
+        ["language"] => {
+            println!("{}", setup::direction(&Config::load()?));
+            println!("Change it with: sokuvert language CODE\n");
+            for l in Language::ALL.into_iter().filter(|l| l.can_be_shown()) {
+                println!("  {}  {}", l.code(), l.name());
+            }
+            Ok(())
+        }
+        ["language", codes @ ..] => {
+            setup::choose(codes)?;
+            println!("{}", setup::direction(&Config::load()?));
+            Ok(())
+        }
+        ["status"] => status(),
+        ["bench"] => bench::run(&Config::load()?),
         ["stop"] => send(Order::Stop).map(|_| ()),
         ["serve"] => app::serve(Config::load()?, &socket()?),
         ["-h" | "--help" | "help"] => {
