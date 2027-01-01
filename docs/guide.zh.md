@@ -1,6 +1,6 @@
 # 使用指南
 
-[English](guide.md) · [按键](#按键) · [图标](#图标) · [命令](#命令) · [后台程序](#后台程序) · [实时字幕](#实时字幕) · [设置](#设置) · [遇到问题](#遇到问题)
+[English](guide.md) · [按键](#按键) · [图标](#图标) · [快捷键](#快捷键) · [命令](#命令) · [后台程序](#后台程序) · [实时字幕](#实时字幕) · [设置](#设置) · [遇到问题](#遇到问题)
 
 ## 按键
 
@@ -28,6 +28,24 @@
 
 桌面要允许程序浮在其他窗口上面，并把选中的文字告诉后台程序。GNOME 两样都不允许。
 
+## 快捷键
+
+| 设置 | 按键的作用 |
+| --- | --- |
+| `sokuvert set shortcut Alt+T` | 翻译选中的文字 |
+| `sokuvert set shortcut-type Alt+Shift+T` | 打开输入框 |
+| `sokuvert set shortcut-captions Alt+Y` | 打开或关闭字幕 |
+
+换成别的键再运行一次就行，写 `default` 就取消。写法是 Ctrl、Alt、Shift、Super 加一个键，用 `+` 连起来。字母不能只配 Shift，因为打字要用。有名字的键按 `xkb` 的叫法写，例如 `space`、`F9`、`comma`。
+
+在 Wayland 上只有桌面能看到全部按键，所以各个桌面的做法不同：
+
+- **GNOME**：直接添加自定义快捷键，和你在设置里添加的一样。
+- **niri** 和 **sway**：写进自己的文件，即 `~/.local/share/sokuvert` 里的 `niri.kdl` 或 `sway.conf`。你的配置要包含这个文件；只要还没包含，命令就会给出要添加的那一行，但不会改动你的文件。niri 需要 26.04。
+- **KDE** 和其他桌面：需要你自己动手，在键盘设置里给 `sokuvert`、`sokuvert type` 或 `sokuvert captions` 添加快捷键，完整路径由命令给出。
+
+桌面已经用了的键会被拒绝。单个程序用了哪些键，从外面看不到；选定以后它们就收不到这个键了。在很多程序里，`Alt` 加字母会打开菜单，Alt+D 在很多浏览器里是跳到地址栏。
+
 ## 命令
 
 | 命令 | 作用 |
@@ -42,6 +60,7 @@
 | `sokuvert language` | 显示你的语言，以及所有可选的语言。 |
 | `sokuvert language zh` | 以后都译成中文，中文译成英语。再写一个代码可以替换英语。 |
 | `sokuvert set icon on` | 以后选中文字时在旁边显示[图标](#图标)，重新登录后也有效。 |
+| `sokuvert set shortcut Alt+T` | 选择翻译选中文字的[快捷键](#快捷键)。 |
 | `sokuvert set` | 显示所有[设置](#设置)和含义。 |
 | `sokuvert set captions-end-minutes 30` | 更改一项设置。值写 `default` 就恢复默认。 |
 | `sokuvert status` | 显示装好了什么，以及这个桌面能不能显示小窗。 |

@@ -1,6 +1,6 @@
 # Guide
 
-[简体中文](guide.zh.md) · [Keys](#keys) · [Icon](#icon) · [Commands](#commands) · [Background program](#background-program) · [Subtitles](#subtitles) · [Settings](#settings) · [If it does not work](#if-it-does-not-work)
+[简体中文](guide.zh.md) · [Keys](#keys) · [Icon](#icon) · [Shortcuts](#shortcuts) · [Commands](#commands) · [Background program](#background-program) · [Subtitles](#subtitles) · [Settings](#settings) · [If it does not work](#if-it-does-not-work)
 
 ## Keys
 
@@ -31,6 +31,30 @@ the same as the shortcut. A click with another mouse button only removes it.
 
 It needs a desktop that lets programs float above others and tells them about selected text. GNOME does neither.
 
+## Shortcuts
+
+| Setting | What the keys do |
+| --- | --- |
+| `sokuvert set shortcut Alt+T` | Translate the selected text |
+| `sokuvert set shortcut-type Alt+Shift+T` | Open the field for typing |
+| `sokuvert set shortcut-captions Alt+Y` | Start and end subtitles |
+
+Setting other keys replaces them, and `default` removes them. Write Ctrl, Alt, Shift or Super and a key, joined with `+`.
+Letters need more than Shift, because you write with them. Keys with a name are called as in `xkb`, such as `space`, `F9` or
+`comma`.
+
+What happens depends on the desktop, because on Wayland only the desktop sees all keys:
+
+- **GNOME** gets custom shortcuts, as if you had added them in its settings.
+- **niri** and **sway** get a file of their own, `niri.kdl` or `sway.conf` in `~/.local/share/sokuvert`. Your settings have to
+  include it. The command prints the line for that as long as it is missing, and never changes your files. niri needs
+  version 26.04 for it.
+- **KDE** and others need your hand: add a shortcut for the command `sokuvert`, `sokuvert type` or `sokuvert captions` in the
+  keyboard settings, with the full path that the command prints.
+
+Keys that the desktop already uses are refused. What single programs use them for cannot be seen from outside, and they do not
+get these keys any more. `Alt` and a letter often opens a menu there, and Alt+D the address bar in many browsers.
+
 ## Commands
 
 | Command | What it does |
@@ -45,6 +69,7 @@ It needs a desktop that lets programs float above others and tells them about se
 | `sokuvert language` | Shows your language, and all that you can choose. |
 | `sokuvert language de` | Translates everything into German from now on, and German into English. A second code replaces English. |
 | `sokuvert set icon on` | Shows an [icon](#icon) next to selected text from now on, also after the next login. |
+| `sokuvert set shortcut Alt+T` | Chooses the [shortcut](#shortcuts) for the selected text. |
 | `sokuvert set` | Shows all [settings](#settings) and what they mean. |
 | `sokuvert set captions-end-minutes 30` | Changes a setting. With `default` as the value, it goes back. |
 | `sokuvert status` | Shows what is set up, and whether this desktop can show the panel. |

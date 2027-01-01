@@ -8,6 +8,7 @@ mod field;
 mod listen;
 mod settings;
 mod setup;
+mod shortcuts;
 mod text;
 mod worker;
 
@@ -25,7 +26,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub type Res<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
+pub type Error = Box<dyn std::error::Error + Send + Sync>;
+pub type Res<T> = Result<T, Error>;
 
 const HELP: &str = "\
 Translate between many languages, offline.
@@ -42,6 +44,7 @@ Translate between many languages, offline.
   sokuvert language de        Translate everything into German, and German into English
   sokuvert language de fr     Translate everything into German, and German into French
 
+  sokuvert set shortcut Alt+T Translate the selected text with these keys. Also: shortcut-type, shortcut-captions
   sokuvert set icon on        Show an icon next to selected text. A click on it translates, without any shortcut
   sokuvert set                Show all settings
   sokuvert set NAME VALUE     Change one, for example: sokuvert set captions-end-minutes 30
@@ -130,6 +133,16 @@ fn set(name: &str, words: &[&str]) -> Res<()> {
             return Err("this desktop does not let programs show an icon next to selected text".into());
         }
     }
+    if shortcuts::is_one(name) {
+        if words != ["default"] {
+            shortcuts::check(&Config::load()?, name, &words.join(" "))?;
+        }
+        settings::set(name, words)?;
+        if words != ["default"] {
+            println!("Other programs do not get these keys any more.");
+        }
+        return shortcuts::apply(&Config::load()?);
+    }
     settings::set(name, words)?;
     let runs = send(Order::Settings)?;
     if name == "icon" {
@@ -206,6 +219,7 @@ fn status() -> Res<()> {
         }
     );
     println!("Desktop      {desktop}");
+    println!("Shortcuts    {}", shortcuts::state(&config)?);
     println!(
         "Icon         {}",
         match config.icon {

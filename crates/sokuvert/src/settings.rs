@@ -1,10 +1,14 @@
 //! Shows and changes the settings from the command line.
 
 use crate::{Res, config::Config, config::folder};
+use std::io::{ErrorKind, Write};
 use std::{fs, path::PathBuf};
 
 /// What can be set, and what it means. `into` is missing, because `sokuvert language` sets it.
-const ALL: [(&str, &str); 15] = [
+const ALL: [(&str, &str); 18] = [
+    ("shortcut", "Keys that translate the selected text, such as: Alt+T"),
+    ("shortcut-type", "Keys that open the field for typing"),
+    ("shortcut-captions", "Keys that start and end subtitles"),
     (
         "icon",
         "on or off: show an icon next to selected text, and translate with a click on it",
@@ -67,11 +71,15 @@ fn known(name: &str) -> Res<()> {
 
 pub fn show() -> Res<()> {
     let config = Config::load()?;
+    let mut text = String::new();
     for (name, about) in ALL {
-        println!("{name} = {}\n    {about}", config.value(name));
+        text += &format!("{name} = {}\n    {about}\n", config.value(name));
     }
-    println!("\nChange one with: sokuvert set NAME VALUE\nGo back with:    sokuvert set NAME default");
-    Ok(())
+    text += "\nChange one with: sokuvert set NAME VALUE\nGo back with:    sokuvert set NAME default\n";
+    match std::io::stdout().write_all(text.as_bytes()) {
+        Err(e) if e.kind() != ErrorKind::BrokenPipe => Err(e.into()),
+        _ => Ok(()), // Who reads it may stop early, like `head`.
+    }
 }
 
 pub fn set(name: &str, words: &[&str]) -> Res<()> {
@@ -85,7 +93,7 @@ pub fn set(name: &str, words: &[&str]) -> Res<()> {
     fs::create_dir_all(file.parent().ok_or("the folder for data has no name")?)?;
     let before = match fs::read_to_string(&file) {
         Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) if e.kind() == ErrorKind::NotFound => String::new(),
         Err(e) => return Err(format!("cannot read {}: {e}", file.display()).into()),
     };
     fs::write(&file, changed(&before, name, value))?;

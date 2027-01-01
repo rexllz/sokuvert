@@ -27,13 +27,16 @@ case $desktop in
 sway)
     # This version tells a new surface about the pointer only once it moves. Later ones do it at once again.
     case $(sway --version) in *" 1.11"*) export LONELY=1 ;; esac
-    cat > sway.conf <<CONFIG
+    mkdir -p "$XDG_CONFIG_HOME/sway"
+    export XDG_CURRENT_DESKTOP=sway
+    cat > "$XDG_CONFIG_HOME/sway/config" <<CONFIG
 output * resolution 1280x800
-bindsym Mod1+t exec sokuvert
-bindsym Mod1+Shift+t exec sokuvert type
 exec "SHORTCUT=1 ICON=1 PICTURE=grim ./inside.sh > test.log 2>&1; swaymsg exit"
 CONFIG
-    WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman timeout 260 sway -c sway.conf > desktop.log 2>&1 || true
+    # The last line says what sway has to read.
+    sokuvert set shortcut Alt+T | tail -n 1 >> "$XDG_CONFIG_HOME/sway/config"
+    sokuvert set shortcut-type Alt+Shift+T
+    WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman timeout 260 sway > desktop.log 2>&1 || true
     ;;
 kde)
     # No pictures: the screenshot program of KDE needs the whole desktop.
@@ -43,19 +46,12 @@ kde)
     ;;
 gnome)
     cat > gnome.sh <<'SESSION'
-keys=org.gnome.settings-daemon.plugins.media-keys
-place=/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings
+export XDG_CURRENT_DESKTOP=GNOME
 gsettings set org.gnome.desktop.interface enable-hot-corners false
 gsettings set org.gnome.shell welcome-dialog-last-shown-version 999
-gsettings set $keys custom-keybindings "['$place/one/', '$place/two/']"
-for each in "one <Alt>t sokuvert" "two <Alt><Shift>t sokuvert type"; do
-    set -- $each
-    item=$keys.custom-keybinding:$place/$1/
-    gsettings set $item name "$1"
-    gsettings set $item binding "$2"
-    shift 2
-    gsettings set $item command "$*"
-done
+sokuvert set shortcut Alt+T
+sokuvert set shortcut-type Alt+Shift+T
+if sokuvert set shortcut-captions Alt+F4; then echo "Alt+F4 was not seen as taken"; exit 1; fi
 gnome-shell --headless --unsafe-mode --virtual-monitor 1280x800 --wayland-display test-0 &
 shell=$!
 shelled() { gdbus call --session --dest org.gnome.Shell --object-path /org/gnome/Shell --method "$@"; }

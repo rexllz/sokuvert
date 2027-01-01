@@ -1,5 +1,6 @@
 //! Settings. All are optional. The file has one `name = value` per line.
 
+use crate::shortcuts::{self, Choice, Shortcut};
 use crate::{Res, text::Color};
 use sokuvert_engine::{Language, Source};
 use std::{env, path::PathBuf, time::Duration};
@@ -41,6 +42,8 @@ pub struct Config {
     pub icon: bool,
     /// How long it stays when nobody points at it.
     pub icon_hide: Duration,
+    /// For the desktop. They count when `sokuvert set` hands them over.
+    pub shortcuts: Choice,
     pub threads: Option<usize>,
     pub model: PathBuf,
     /// Languages with Latin letters that the reader meets often. They are recognized in shorter texts.
@@ -132,6 +135,7 @@ impl Config {
             captions_end: Duration::from_secs(15 * 60),
             icon: false,
             icon_hide: Duration::from_secs(4),
+            shortcuts: [None; 3],
             threads: None,
             model: folder("XDG_DATA_HOME", ".local/share")?.join("hy-mt3-1.8b-2bit.gguf"),
             languages: Vec::new(),
@@ -222,7 +226,10 @@ impl Config {
                     self.languages = codes.collect::<Option<_>>().ok_or_else(wrong)?;
                 }
                 "into" => self.into = read_readers(value.split_whitespace()).map_err(|_| wrong())?,
-                _ => return Err(wrong().into()),
+                _ => {
+                    let place = shortcuts::ALL.iter().position(|a| a.0 == name).ok_or_else(wrong)?;
+                    self.shortcuts[place] = Some(Shortcut::parse(value).ok_or_else(wrong)?);
+                }
             }
         }
         Ok(())
@@ -263,7 +270,11 @@ impl Config {
             "listen-to" => self.listen_to.clone().unwrap_or("(the usual one)".into()),
             "languages" if self.languages.is_empty() => "(none)".into(),
             "languages" => self.languages.iter().map(|l| l.code()).collect::<Vec<_>>().join(" "),
-            _ => String::new(),
+            _ => {
+                let place = shortcuts::ALL.iter().position(|a| a.0 == name);
+                let shortcut = place.and_then(|i| self.shortcuts[i]);
+                shortcut.map_or("(none)".into(), |s| s.to_string())
+            }
         }
     }
 

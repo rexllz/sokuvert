@@ -66,6 +66,7 @@ To remove everything again:
 
 ```sh
 sokuvert set icon off
+sokuvert set shortcut default   # the same for shortcut-type and shortcut-captions, if you set them
 sokuvert stop
 rm ~/.local/bin/sokuvert        # or: cargo uninstall sokuvert
 rm -r ~/.local/share/sokuvert   # the models and your language
@@ -89,16 +90,18 @@ it, and it goes away after four seconds. It does not appear for text in your own
 From then on, sokuvert starts when you log in and waits with about 7 MB of memory. The model is only loaded when you point
 at the icon. `sokuvert set icon off` ends both.
 
-**With keys.** Bind two free keys to `sokuvert` and `sokuvert type`. GNOME and KDE have a page for this in their settings, under
-*Keyboard*, where you can add custom shortcuts. For niri, write it inside the existing `binds` block:
+**With keys.** sokuvert takes no keys by itself. Choose free ones:
 
-```kdl
-Alt+T repeat=false { spawn "sokuvert"; }
-Alt+Shift+T repeat=false { spawn "sokuvert" "type"; }
+```sh
+sokuvert set shortcut Alt+T
+sokuvert set shortcut-type Alt+Shift+T
 ```
 
-Write the full path, such as `/home/you/.local/bin/sokuvert`, if the desktop does not find it.
-In niri, `repeat=false` matters, because the same key also closes the panel.
+- On GNOME they work at once. On niri and sway, the command prints one line to add to the settings of the desktop, only the
+  first time.
+- KDE and others do not let sokuvert do this. The command then prints what to add in the keyboard settings of the desktop.
+- If your desktop already uses the keys, it says where, and nothing changes.
+- Other programs do not get the keys any more. Alt+D, for example, goes to the address bar in many browsers.
 
 `Alt+T` translates the selection. `Alt+Shift+T` opens a field that translates while you type:
 
@@ -124,10 +127,11 @@ Turkish and Vietnamese. Texts can also be in Arabic, Hindi and many other langua
 
 ### Subtitles
 
-Download the speech models once, 359 MiB, and bind a third key to `sokuvert captions`:
+Download the speech models once, 359 MiB, and choose a third shortcut:
 
 ```sh
 sokuvert setup captions
+sokuvert set shortcut-captions Alt+Y
 ```
 
 Press the key while a video, a game or a call is playing. A bar at the bottom of the screen shows what is said, in your

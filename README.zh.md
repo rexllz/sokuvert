@@ -53,6 +53,7 @@ sokuvert print "この店はどこですか。"
 
 ```sh
 sokuvert set icon off
+sokuvert set shortcut default   # 设置过 shortcut-type 和 shortcut-captions 的话，也这样取消
 sokuvert stop
 rm ~/.local/bin/sokuvert        # 自己编译的用：cargo uninstall sokuvert
 rm -r ~/.local/share/sokuvert   # 模型和语言设置
@@ -74,14 +75,17 @@ sokuvert set icon on
 
 打开后，sokuvert 会在登录时启动，平时只占约 7 MB 内存，鼠标指到图标上才加载模型。`sokuvert set icon off` 会把两者一起关掉。
 
-**用键盘。** 把两个空闲的按键绑定到 `sokuvert` 和 `sokuvert type`。GNOME 和 KDE 在系统设置的“键盘”里就能添加自定义快捷键。niri 的写法如下，放进已有的 `binds` 里：
+**用键盘。** sokuvert 不会自己占用任何按键，由你来选：
 
-```kdl
-Alt+T repeat=false { spawn "sokuvert"; }
-Alt+Shift+T repeat=false { spawn "sokuvert" "type"; }
+```sh
+sokuvert set shortcut Alt+T
+sokuvert set shortcut-type Alt+Shift+T
 ```
 
-如果桌面找不到命令，就写完整路径，例如 `/home/you/.local/bin/sokuvert`。同一个快捷键也用来关闭小窗，所以 niri 里的 `repeat=false` 不能省。
+- GNOME 上立即生效。niri 和 sway 上，命令会给出一行内容，把它加进桌面的配置文件，只需要做一次。
+- KDE 和其他桌面不能由 sokuvert 代劳，命令会告诉你在桌面的键盘设置里添加什么。
+- 如果桌面已经用了这个键，它会指出在哪里，并且什么都不改。
+- 选定以后，其他程序就收不到这个键了。比如 Alt+D 在很多浏览器里是跳到地址栏。
 
 `Alt+T` 翻译选中的文字。`Alt+Shift+T` 打开输入框，边打字边翻译：
 
@@ -104,10 +108,11 @@ sokuvert language zh ja    # 都译成中文，中文译成日语
 
 ### 实时字幕
 
-先下载一次语音模型（359 MiB），再给 `sokuvert captions` 绑定第三个快捷键：
+先下载一次语音模型（359 MiB），再选第三个快捷键：
 
 ```sh
 sokuvert setup captions
+sokuvert set shortcut-captions Alt+Y
 ```
 
 播放视频、游戏或通话时按一下，屏幕下方就会用你的语言显示正在说的话。说的是中文、英语、日语还是韩语会自动识别。再按一次关闭；连续 15 分钟完全没有声音也会自动结束。其他语言暂时没有字幕。
