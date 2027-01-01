@@ -49,8 +49,8 @@ pub struct Listener(Arc<Shared>);
 
 impl Listener {
     /// Listens to what `output` plays, or to the usual output of the desktop. `other` is the folder with the model for
-    /// some more languages, and their codes.
-    pub fn start(model: PathBuf, other: Option<(PathBuf, Vec<String>)>, output: Option<String>) -> Res<Self> {
+    /// Japanese and Korean.
+    pub fn start(model: PathBuf, other: Option<PathBuf>, output: Option<String>) -> Res<Self> {
         let shared = Arc::new(Shared {
             news: Mutex::default(),
             bell: eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK)?,
@@ -139,13 +139,12 @@ impl Drop for Recorder {
     }
 }
 
-fn listen(model: &Path, other: Option<(PathBuf, Vec<String>)>, output: Option<&str>, shared: &Shared) -> Res<()> {
+fn listen(model: &Path, other: Option<PathBuf>, output: Option<&str>, shared: &Shared) -> Res<()> {
     if !model.exists() {
         return Err("The speech model is missing. Run: sokuvert setup captions".into());
     }
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get().div_ceil(2).min(THREADS));
-    let other = other.as_ref().map(|(folder, codes)| (folder.as_path(), codes.clone()));
-    let mut ears = Ears::load(model, other, threads)?;
+    let mut ears = Ears::load(model, other.as_deref(), threads)?;
     let mut recorder = Recorder::start(output)?;
     shared.update(|n| n.ready = true);
     let (mut bytes, mut before) = (Vec::new(), Said::default());

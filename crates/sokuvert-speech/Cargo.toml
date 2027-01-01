@@ -1,6 +1,6 @@
 [package]
 name = "sokuvert-speech"
-description = "Writes down Chinese and English speech, sentence by sentence, while it goes on"
+description = "Writes down Chinese, English, Japanese and Korean speech, sentence by sentence, while it goes on"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

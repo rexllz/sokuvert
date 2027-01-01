@@ -53,7 +53,7 @@ impl Language {
         Spanish, Swedish, Turkish, Vietnamese,
     ];
 
-    /// The short code from ISO 639-1, the name in English, and the name in Chinese, which one model wants to hear.
+    /// The short code from ISO 639-1, the name in English, and the name in Chinese, for requests in Chinese.
     fn names(self) -> [&'static str; 3] {
         match self {
             Chinese => ["zh", "Chinese", "中文"],
@@ -89,11 +89,6 @@ impl Language {
 
     pub fn from_code(code: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|l| l.code() == code)
-    }
-
-    /// Whether the small model is enough to translate between the two.
-    pub fn is_basic(self) -> bool {
-        matches!(self, Chinese | English)
     }
 
     /// Whether plain drawing from left to right is enough. Arabic and Hindi need more.
@@ -158,15 +153,10 @@ impl Language {
         Source::Known(if sure { guess } else { English })
     }
 
-    /// The language to translate something into that is in `source`, for a reader of `mine`. Chinese and English are
-    /// translated into each other, everything else into `mine`.
-    pub fn target(source: Source, mine: Self) -> Self {
-        match source {
-            Source::Known(Chinese) => English,
-            Source::Known(English) => Chinese,
-            Source::Known(l) if l == mine => English,
-            _ => mine,
-        }
+    /// The language to translate something into that is in `source`. Everything is translated into the first language of
+    /// the reader, and that one into the second.
+    pub fn target(source: Source, [first, second]: [Self; 2]) -> Self {
+        if source == Source::Known(first) { second } else { first }
     }
 }
 
@@ -252,17 +242,17 @@ mod tests {
 
     #[test]
     fn every_language_has_a_target() {
-        for (source, mine, target) in [
-            (Chinese, Chinese, English),
-            (English, Chinese, Chinese),
-            (Japanese, Chinese, Chinese),
-            (Japanese, English, English),
-            (Japanese, Japanese, English),
-            (English, Japanese, Chinese),
+        for (source, readers, target) in [
+            (Chinese, [Chinese, English], English),
+            (English, [Chinese, English], Chinese),
+            (Japanese, [Chinese, English], Chinese),
+            (English, [German, English], German),
+            (Chinese, [German, English], German),
+            (English, [English, Spanish], Spanish),
         ] {
-            assert_eq!(Language::target(Source::Known(source), mine), target);
+            assert_eq!(Language::target(Source::Known(source), readers), target);
         }
-        assert_eq!(Language::target(Source::Other, English), English);
+        assert_eq!(Language::target(Source::Other, [English, Chinese]), English);
         assert!(
             Language::ALL
                 .iter()

@@ -23,7 +23,7 @@ text is faster. `sokuvert stop` removes them. A translation you copy is offered
 to every program that can read the clipboard, and clipboard managers may store it.
 
 The program has no network code. Only `sokuvert setup` goes online: it starts
-`curl` to download the translation models and the second speech model from Hugging Face,
+`curl` to download the translation model and the second speech model from Hugging Face,
 and the first speech model from GitHub, each in a fixed version, and compares the SHA-256 checksum with the
 one in the source code. Nothing is sent
 except the usual request.
@@ -35,6 +35,5 @@ your user can reach. It accepts four orders: translate the selection, open the
 field, start or end subtitles, and stop. No text goes through it.
 
 It starts `fc-match` to find fonts and `busctl` to ask the desktop for its dark
-or light preference. Subtitles start `pw-record`, which ends with them. It also starts the command in your `other` setting, if there is
-one. The model files are data. A damaged file is rejected, but use
+or light preference. Subtitles start `pw-record`, which ends with them. The model files are data. A damaged file is rejected, but use
 only model files that you trust.

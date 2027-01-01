@@ -28,11 +28,10 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
 ```
 
-After a change to the engine, also run the tests that need both models:
+After a change to the engine, also run the tests that need the model:
 
 ```sh
-SOKUVERT_MODEL=~/.local/share/sokuvert/rikai-0.5b-q4_k_m.gguf \
-SOKUVERT_LARGE_MODEL=~/.local/share/sokuvert/hy-mt3-1.8b-q4_k_m.gguf \
+SOKUVERT_MODEL=~/.local/share/sokuvert/hy-mt3-1.8b-1.25bit.gguf \
     cargo test --release --locked --workspace -- --include-ignored
 ```
 

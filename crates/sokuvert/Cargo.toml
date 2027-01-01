@@ -1,6 +1,6 @@
 [package]
 name = "sokuvert"
-description = "Select text in any Linux app and read it in Chinese or English at once, fully offline"
+description = "Select text in any Linux app and read it in your language at once, fully offline"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

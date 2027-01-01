@@ -1,19 +1,29 @@
 # How the engine works
 
-`crates/sokuvert-engine` runs two kinds of models that are almost the same inside: Qwen3 and Hunyuan, in a GGUF file with
-weights of 4, 6 or 8 bits (`Q4_K`, `Q6_K`, `Q8_0`) and a 6-bit word table. Knowing the model in
-advance keeps the engine small and lets every step fit it.
+`crates/sokuvert-engine` runs one model, Hy-MT3 1.8B, from a GGUF file. Knowing the model in advance keeps the engine small
+and lets every step fit it. The usual file has 1.25 bits per weight. Files of the same model with 4, 6 or 8 bits (`Q4_K`,
+`Q6_K`, `Q8_0`) work as well, but are larger and slower.
+
+## Weights of 1.25 bits
+
+Every weight is -1, 0 or 1 times a scale that 256 weights share. Of each four weights exactly one is zero, so four
+weights have only 32 forms, which is 5 bits. The format comes from AngelSlim and is called `STQ1_0` in llama.cpp.
+
+- **Look up, then multiply.** AVX-512 looks up the four weights of sixteen rows with one instruction, and multiplies and
+  adds them with the next one. AVX2 does the same for eight rows, in a few more steps. Up to eight words share the looking
+  up, which makes reading and long texts much faster than single words.
+- **A rough look at the word table first.** To choose the next word, its meaning is compared with all 120,818 words. That
+  table has 6 bits per weight and is almost half of the file. So the engine makes a copy in the same 1.25-bit format when
+  it starts, finds the best 256 words with it, and compares only these exactly. In 240 texts of four languages,
+  comparing 8,192 words exactly gave the same translations.
 
 ## Where the time goes
 
-To write one word, the model for Chinese and English multiplies with all of its 330 MB of weights. A
-laptop reads that much from memory in about 5 ms, and the processor does the
-arithmetic faster than that. So one translation at a time is limited by memory,
-not by the processor, and the engine saves trips to the memory wherever it can:
+To write one word, the model multiplies with all of its weights, about 300 MB. Memory is slow compared with the processor,
+so the engine saves trips to it wherever it can:
 
-- **Weights in reading order.** At the start, the weights are woven into groups
-  of 16 rows that are read from front to back. All cores weave, so the model is
-  ready 64 ms after the start.
+- **Weights in reading order.** At the start, the weights are woven into groups of 32 rows that are read from front to
+  back. All cores weave, so the model is ready 120 ms after the start.
 - **Known text is not read again.** While you type, only the changed end of the
   text goes through the model. The fixed part of every request is read once.
 - **Guessing from the last translation.** After a small change most of the
@@ -21,7 +31,7 @@ not by the processor, and the engine saves trips to the memory wherever it can:
   one and checks them together, in one trip. A wrong guess is thrown away, so the
   result is always the same as without guessing.
 - **Long texts in pieces.** A long text is cut at paragraphs or sentences. Up to
-  eight pieces are translated side by side and share each trip. The small model
+  eight pieces are translated side by side and share each trip. A small model
   also translates pieces of this size better than a long text as a whole.
 
 The arithmetic has versions for AVX-512 VNNI, AVX2 and any other processor. All
@@ -30,7 +40,7 @@ give the same bits, which the tests check.
 ## Measure it
 
 ```sh
-cargo run --release --example measure -- ~/.local/share/sokuvert/rikai-0.5b-q4_k_m.gguf FILE
+cargo run --release --example measure -- ~/.local/share/sokuvert/hy-mt3-1.8b-1.25bit.gguf FILE
 ```
 
 `FILE` holds the texts to translate, separated by lines with `===`. For each
@@ -41,10 +51,10 @@ the threads.
 
 | Text, Ryzen 9 9955HX, 12 threads | First word | Complete | Words per second |
 | --- | --- | --- | --- |
-| A question of 4 words | 7 ms | 29 ms | 180 |
-| A paragraph of 77 words | 36 ms | 615 ms | 166 |
-| A text of 2,300 words | 80 ms | 4.4 s | 590 |
+| A question of 4 words | 7 ms | 29 ms | 181 |
+| A paragraph of 82 words | 53 ms | 525 ms | 173 |
+| A text of 2,300 words | 142 ms | 3.8 s | 551 |
 
-The model for other languages has four times as many weights and writes 42 words per second on the same computer.
+With AVX2 instead of AVX-512, single texts are about a tenth slower, and the long one takes 8.6 s.
 
 More threads than about three quarters of the cores gain little.

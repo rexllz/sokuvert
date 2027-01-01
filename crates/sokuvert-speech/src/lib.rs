@@ -26,6 +26,6 @@ pub const FILES: [&str; 4] = [
     "tokens.txt",
 ];
 
-/// The files of the model for other languages, and which ones it adds.
+/// The files of the second model, and the languages it adds.
 pub const OTHER_FILES: [&str; 2] = ["model.int8.onnx", "tokens.txt"];
 pub const OTHER_LANGUAGES: [&str; 2] = ["ja", "ko"];

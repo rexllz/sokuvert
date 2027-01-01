@@ -5,7 +5,7 @@
 //! time. What is said in the meantime is kept, and heard again after a change.
 
 use crate::speech::{clear, is_silent};
-use crate::{RATE, Recognizer, Res, SenseVoice, Speech, Token};
+use crate::{OTHER_LANGUAGES, RATE, Recognizer, Res, SenseVoice, Speech, Token};
 use rten::ThreadPool;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -49,12 +49,6 @@ pub struct News {
     pub open: Said,
 }
 
-/// The second model, and the languages it is there for.
-struct Other {
-    model: SenseVoice,
-    languages: Vec<String>,
-}
-
 /// Why the quick model may be the wrong one.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 enum Doubt {
@@ -71,7 +65,7 @@ pub struct Ears {
     quick: Option<Recognizer>,
     folder: PathBuf,
     pool: Arc<ThreadPool>,
-    other: Option<Other>,
+    other: Option<SenseVoice>,
     speech: Speech,
     watch: Watch,
     /// Sentences of the other model in Chinese or English, one after another. None while the quick model listens.
@@ -172,13 +166,10 @@ fn letters(tokens: &[Token]) -> usize {
 }
 
 impl Ears {
-    /// Loads the quick model from the folder `quick`, and the one for `languages` from `other`, if that is given.
-    pub fn load(quick: &Path, other: Option<(&Path, Vec<String>)>, threads: usize) -> Res<Self> {
+    /// Loads the quick model from the folder `quick`, and the one for Japanese and Korean from `other`, if that is given.
+    pub fn load(quick: &Path, other: Option<&Path>, threads: usize) -> Res<Self> {
         let pool = Arc::new(ThreadPool::with_num_threads(threads));
-        let other = other.map(|(folder, languages)| -> Res<_> {
-            let model = SenseVoice::load(folder, pool.clone())?;
-            Ok(Other { model, languages })
-        });
+        let other = other.map(|folder| SenseVoice::load(folder, pool.clone()));
         Ok(Self {
             other: other.transpose()?,
             quick: Some(Recognizer::load(quick, pool.clone())?),
@@ -212,8 +203,8 @@ impl Ears {
         };
         self.watch.held.extend(heard.ended);
         if self.watch.is_due(doubts) {
-            let (language, tokens) = other.model.hear(&clear(&self.watch.recent))?;
-            let found = other.languages.contains(&language) && letters(&tokens) > LETTERS;
+            let (language, tokens) = other.hear(&clear(&self.watch.recent))?;
+            let found = OTHER_LANGUAGES.contains(&language.as_str()) && letters(&tokens) > LETTERS;
             if self.watch.decide(found) {
                 let recent = std::mem::take(&mut self.watch).recent;
                 (self.speech, self.back, self.quick) = (Speech::default(), Some(0), None);
@@ -232,8 +223,8 @@ impl Ears {
         };
         let mut language = None;
         let heard = self.speech.go_on(more, |s| {
-            let (code, tokens) = other.model.hear(s)?;
-            language = Some(code).filter(|c| other.languages.contains(c));
+            let (code, tokens) = other.hear(s)?;
+            language = Some(code).filter(|c| OTHER_LANGUAGES.contains(&c.as_str()));
             Ok(tokens)
         })?;
         let is_speech = |text: &String| text.chars().filter(|c| c.is_alphanumeric()).count() >= LETTERS;

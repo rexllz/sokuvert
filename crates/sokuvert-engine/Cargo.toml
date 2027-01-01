@@ -1,6 +1,6 @@
 [package]
 name = "sokuvert-engine"
-description = "CPU inference for small Qwen3 and Hunyuan translation models in GGUF, built for short texts"
+description = "CPU inference for the translation model Hy-MT3 in GGUF, built for short texts"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,7 +10,6 @@ publish.workspace = true
 
 [dependencies]
 memmap2 = "0.9"
-unicode-normalization = "0.1"
 unicode-properties = { version = "0.1", default-features = false, features = ["general-category"] }
 whichlang = "0.1.1"
 

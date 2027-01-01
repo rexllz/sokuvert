@@ -285,19 +285,6 @@ impl App {
         let mistake = self.reload().err();
         self.interrupt_captions();
         let selected = (!typing).then(|| self.read(self.primary.clone()));
-        if let (Some(Ok(text)), Some(other)) = (&selected, &self.config.other)
-            && self.config.route(text).is_err()
-        {
-            let mut command = Command::new("sh");
-            crate::ALLOCATOR
-                .iter()
-                .for_each(|(name, _)| _ = command.env_remove(name));
-            let Ok(mut command) = command.args(["-c", other]).stdin(Stdio::null()).spawn() else {
-                return;
-            };
-            std::thread::spawn(move || command.wait());
-            return;
-        }
         ask_theme(&self.dark);
         let qh = &self.handle;
         let cover = self.compositor.create_surface(qh, ());
@@ -352,10 +339,7 @@ impl App {
             None => {}
             Some(Ok(text)) if !text.trim().is_empty() => {
                 view.source = text.trim().replace("\r\n", "\n");
-                match self.config.route(&view.source) {
-                    Ok(route) => view.asked = self.worker.ask(view.source.clone(), route),
-                    Err(e) => view.note = Some(e),
-                }
+                view.asked = self.worker.ask(view.source.clone(), self.config.target(&view.source));
             }
             Some(Ok(_)) => view.note = Some("Select some text first.".into()),
             Some(Err(e)) => view.note = Some(format!("The selected text could not be read: {e}")),
@@ -366,7 +350,7 @@ impl App {
     /// Reads the settings again, so that a change counts from the next panel on.
     fn reload(&mut self) -> Res<()> {
         let new = Config::load()?;
-        if (&new.model, new.threads) != (&self.config.model, self.config.threads) {
+        if (&new.model, new.threads, new.into) != (&self.config.model, self.config.threads, self.config.into) {
             self.interrupt_captions();
             self.worker.cancel();
             self.worker = Worker::start(&new)?;
@@ -460,15 +444,14 @@ impl App {
             if let Some(c) = &mut self.captions {
                 c.interrupt();
             }
-            let route = (!text.is_empty()).then(|| self.config.route(text));
-            if let Some(Ok(route)) = route {
-                v.asked = self.worker.ask(text.into(), route);
-            } else {
+            if text.is_empty() {
                 self.worker.cancel();
                 v.asked = 0;
                 v.answer = Answer::default();
                 v.shown.clear();
-                v.note = route.and_then(Result::err);
+                v.note = None;
+            } else {
+                v.asked = self.worker.ask(text.into(), self.config.target(text));
             }
         }
     }
@@ -720,14 +703,12 @@ impl App {
         if v.typing {
             let lines = 0..v.field_layout.lines.len();
             if shown_field.is_empty() {
-                let empty = if self.config.large_model.exists() {
-                    "Type in any language"
-                } else {
-                    "Type Chinese or English"
-                };
-                let empty = self
-                    .fonts
-                    .arrange(empty, v.field_layout.size, most * scale, Language::English);
+                let empty = self.fonts.arrange(
+                    "Type in any language",
+                    v.field_layout.size,
+                    most * scale,
+                    Language::English,
+                );
                 self.fonts
                     .draw(&mut canvas, &empty, 0..1, x, y, colors.muted.with_opacity(0.7));
             }

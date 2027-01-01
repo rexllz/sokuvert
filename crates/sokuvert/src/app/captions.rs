@@ -17,8 +17,6 @@ const BOTTOM: f32 = 48.0;
 const STAY: Duration = Duration::from_secs(5);
 /// The sentence that is still spoken is translated again at most this often.
 const AGAIN: Duration = Duration::from_millis(600);
-/// The same for the large model, which needs all of the processor for a third of a second.
-const AGAIN_LARGE: Duration = Duration::from_millis(1500);
 /// More sentences than this cannot be read any more once they are late.
 const LATE: usize = 3;
 
@@ -47,8 +45,6 @@ pub struct Captions {
     open: Said,
     asked: Option<Asked>,
     asked_at: Option<Instant>,
-    /// Somebody speaks another language, so the small model is not needed.
-    other: bool,
     /// Translation of the last sentence, and of the current one together with its text.
     past: String,
     live: String,
@@ -74,7 +70,6 @@ impl Captions {
             open: Said::default(),
             asked: None,
             asked_at: None,
-            other: false,
             past: String::new(),
             live: String::new(),
             live_of: Said::default(),
@@ -160,16 +155,9 @@ impl Captions {
 
     /// Asks for the next translation. Returns when to try again.
     fn ask(&mut self, worker: &Worker, config: &Config) -> Option<Instant> {
-        let other = self.open.language.is_some();
-        if other && !self.other {
-            worker.keep_small(false);
-        }
-        if !self.open.text.is_empty() {
-            self.other = other;
-        }
         let ask = |said: &Said| {
-            let route = config.route_speech(&said.text, said.language.as_deref());
-            worker.ask(said.text.clone(), route)
+            let to = config.target_of_speech(&said.text, said.language.as_deref());
+            worker.ask(said.text.clone(), to)
         };
         while self.asked.is_none()
             && let Some(said) = self.ended.pop_front()
@@ -185,8 +173,7 @@ impl Captions {
         if self.asked.is_some() || self.open == self.live_of || !is_worth_it(&self.open.text) {
             return None;
         }
-        let again = if other { AGAIN_LARGE } else { AGAIN };
-        let next = self.asked_at.map(|t| t + again).filter(|&t| t > Instant::now());
+        let next = self.asked_at.map(|t| t + AGAIN).filter(|&t| t > Instant::now());
         if next.is_none() {
             let said = self.open.clone();
             self.asked_at = Some(Instant::now());
@@ -260,9 +247,6 @@ impl App {
             if captions.asked.is_some() {
                 self.worker.cancel();
             }
-            if captions.other {
-                self.worker.keep_small(true);
-            }
             self.used = Instant::now();
             return;
         }
@@ -270,16 +254,11 @@ impl App {
         let mistake = self.reload().err();
         ask_theme(&self.dark);
         let config = &self.config;
-        let codes = config.spoken();
-        let ready = !codes.is_empty() && config.other_speech.exists() && config.large_model.exists();
         let mut greeting = String::from("Subtitles are on. The same shortcut ends them.");
-        if !ready && !codes.is_empty() {
-            greeting += &format!(
-                "\nFor more than Chinese and English, run: sokuvert setup {}",
-                codes.join(" ")
-            );
+        let other = config.other_speech.exists().then(|| config.other_speech.clone());
+        if other.is_none() && config.speech.exists() {
+            greeting += "\nFor Japanese and Korean, run: sokuvert setup captions";
         }
-        let other = ready.then(|| (config.other_speech.clone(), codes));
         match Listener::start(config.speech.clone(), other, config.listen_to.clone()) {
             Ok(listener) => {
                 let captions = self.captions.insert(Captions::new(listener, greeting));

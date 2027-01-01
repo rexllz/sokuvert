@@ -1,28 +1,23 @@
 //! Downloads the models. This is the only part that uses the network, and it leaves that to `curl`.
 
-use crate::{Res, config::Config, config::choice};
+use crate::{Res, config};
+use config::{Config, choice, read_readers, readers, usual};
 use sha2::{Digest, Sha256};
-use sokuvert_engine::Language;
 use sokuvert_speech::{FILES, OTHER_FILES};
-use std::io::{IsTerminal, Read, Write};
+use std::io::Read;
 use std::{fs, path::Path, process::Command};
 
-const BASE: &str = "https://huggingface.co/rikai-translate/Rikai-Chinese-English-Translation-0.5B-GGUF/resolve/c99633c68181657a7dfc3abb3d88001e5114aacd";
-const MODEL: &str = "Rikai-Chinese-English-Translation-0.5B-Q4_K_M.gguf";
-const SIZE: u64 = 320_719_104;
-const SHA256: &str = "c7a0117975557e63dfd19fbe8a642f510709cc7a2576daa75d91c5d8a9c632c4";
-
-/// The model for many languages.
-const LARGE: &str = "https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/resolve/02969629feae5b30a9c084179517a5de188f8862/Hy-MT3-1.8B-Q4_K_M.gguf";
-const LARGE_SIZE: u64 = 1_348_432_160;
-const LARGE_SHA256: &str = "bae6e591103654ff43ef0de7d1492f6e6df1f955505f6bb2cc52e86fc399a942";
+/// Hy-MT3 with 1.25 bits per weight, from the group at Tencent that made this version.
+const MODEL: &str = "https://huggingface.co/AngelSlim/Hy-MT3-1.8B-1.25bit-GGUF/resolve/469fb4f878f01d88f600eefc38de71b4f527ebca/Hy-MT3-1.8B-1.25bit.gguf";
+const SIZE: u64 = 461_860_960;
+const SHA256: &str = "ee49647762285b7febad4cfa91b00ad0dcce08de7adc4e4645acb2740cf326cf";
 
 /// The speech model comes as one archive from the project that converted it.
 const SPEECH: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03.tar.bz2";
 const SPEECH_SIZE: u64 = 136_396_739;
 const SPEECH_SHA256: &str = "5d02c36d7b44e886b7c8f0d8e051f8713acab96c264bb6ef9e718be39a6a2224";
 
-/// The speech model for other languages, as two files.
+/// The speech model for Japanese and Korean, as two files.
 const OTHER: &str = "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07";
 const OTHER_CHECKS: [(u64, &str); 2] = [
     (
@@ -86,10 +81,11 @@ fn fetch(from: &str, to: &Path, size: u64, sha256: &str) -> Res<()> {
     Ok(())
 }
 
-/// Downloads the speech model for other languages if subtitles and one of these languages are wanted.
+/// Downloads the speech model for Japanese and Korean, which also notices the language.
 fn run_other_captions(config: &Config) -> Res<()> {
     let folder = &config.other_speech;
-    if folder.exists() || !config.speech.exists() || config.spoken().is_empty() {
+    if folder.exists() {
+        println!("The second speech model is already there: {}", folder.display());
         return Ok(());
     }
     println!(
@@ -109,7 +105,7 @@ fn run_other_captions(config: &Config) -> Res<()> {
 pub fn run_captions(config: &Config) -> Res<()> {
     let model = &config.speech;
     if model.exists() {
-        println!("The speech model is already there: {}", model.display());
+        println!("The first speech model is already there: {}", model.display());
         return run_other_captions(config);
     }
     println!("Downloading the speech model X-ASR, 130 MiB, which has the Apache License 2.0.");
@@ -138,113 +134,34 @@ pub fn run_captions(config: &Config) -> Res<()> {
     Ok(())
 }
 
-/// The language of the desktop, if it is one to translate into.
-fn usual() -> Language {
-    ["LC_ALL", "LC_MESSAGES", "LANG"]
-        .iter()
-        .filter_map(|name| std::env::var(name).ok())
-        .find(|value| !value.is_empty())
-        .and_then(|value| Language::from_code(value.get(..2)?))
-        .filter(|l| l.can_be_shown())
-        .unwrap_or(Language::Chinese)
-}
-
-/// Adds the model for other languages, and writes down which ones the reader meets and what to translate them into.
-pub fn run_languages(codes: &[&str], into: Option<&str>) -> Res<()> {
-    let find = |code: &str| Language::from_code(code).ok_or(format!("unknown language: {code}. See: sokuvert help"));
-    let languages = codes.iter().map(|c| find(c)).collect::<Result<Vec<_>, _>>()?;
+/// Downloads the translation model. `codes` are the languages to translate into, if the reader names any.
+pub fn run(codes: &[&str]) -> Res<()> {
     let file = choice()?;
-    let mut target = into.map(find).transpose()?;
-    if target.is_none() && file.exists() {
-        target = Some(Config::load()?.into);
-    }
-    if target.is_none() && std::io::stdin().is_terminal() {
-        print!("Which language do you want to read? [{}] ", usual().code());
-        std::io::stdout().flush()?;
-        let mut answer = String::new();
-        std::io::stdin().read_line(&mut answer)?;
-        target = Some(answer.trim()).filter(|a| !a.is_empty()).map(find).transpose()?;
-    }
-    let target = target.unwrap_or_else(usual);
-    if !target.can_be_shown() {
-        return Err(format!(
-            "the panel cannot show {} yet, so it cannot be translated into",
-            target.name()
-        )
-        .into());
+    let wish = (!codes.is_empty())
+        .then(|| read_readers(codes.iter().copied()))
+        .transpose()?;
+    fs::create_dir_all(file.parent().ok_or("the folder for data has no name")?)?;
+    // The language of the desktop is written down, because shortcuts can start programs without knowing it.
+    if let Some([first, second]) = wish.or_else(|| (!file.exists()).then(|| readers(usual(), None))) {
+        let text = format!(
+            "# Written by `sokuvert setup`.\ninto = {} {}\n",
+            first.code(),
+            second.code()
+        );
+        fs::write(&file, text)?;
     }
     let config = Config::load()?;
-    let languages = if codes.is_empty() { config.languages } else { languages };
-    let model = &config.large_model;
-    fs::create_dir_all(model.parent().ok_or("the path of the model has no folder")?)?;
-    if model.exists() {
-        println!("The model for other languages is already there: {}", model.display());
-    } else {
-        println!("Downloading the model Hy-MT3 1.8B by Tencent, 1.3 GiB, which has the Apache License 2.0.");
+    let model = &config.model;
+    if !model.exists() {
+        println!("Downloading the translation model Hy-MT3 by Tencent, 440 MiB, which has the Apache License 2.0.");
+        fs::create_dir_all(model.parent().ok_or("the path of the model has no folder")?)?;
         let part = model.with_extension("part");
-        fetch(LARGE, &part, LARGE_SIZE, LARGE_SHA256)?;
+        fetch(MODEL, &part, SIZE, SHA256)?;
         fs::rename(&part, model)?;
     }
-    let codes: Vec<_> = languages.iter().map(|l| l.code()).collect();
-    fs::write(
-        &file,
-        format!(
-            "# Written by `sokuvert setup`.\nlanguages = {}\ninto = {}\n",
-            codes.join(" "),
-            target.code()
-        ),
-    )?;
-    run_other_captions(&Config::load()?)?;
-    let names: Vec<_> = languages.iter().map(|l| l.name()).collect();
-    println!(
-        "Done. Languages: {}. They are translated into {}.",
-        names.join(", "),
-        target.name()
-    );
-    Ok(())
-}
-
-pub fn run(config: &Config, accepted: bool) -> Res<()> {
-    let model = &config.model;
-    if model.exists() {
-        if is_right(model, SIZE, SHA256)? {
-            println!("The model is already there: {}", model.display());
-            return Ok(());
-        }
-        return Err(format!(
-            "{} is a different or damaged file. Remove it and try again.",
-            model.display()
-        )
-        .into());
-    }
-    let folder = model.parent().ok_or("the path of the model has no folder")?;
-    println!("sokuvert uses a translation model by rikai LLC, which has its own license.");
-    println!("It is free for personal use and study, and for people and organizations with a yearly revenue of up to");
-    println!("US$300,000. Others need a commercial license. By downloading the model you accept the license:");
-    println!("{BASE}/LICENSE\n");
-    if !accepted {
-        if !std::io::stdin().is_terminal() {
-            return Err("to accept the license without being asked, run: sokuvert setup --accept-license".into());
-        }
-        print!(
-            "Accept the license and download 306 MiB to {}? [y/N] ",
-            folder.display()
-        );
-        std::io::stdout().flush()?;
-        let mut answer = String::new();
-        std::io::stdin().read_line(&mut answer)?;
-        if !matches!(answer.trim(), "y" | "Y" | "yes" | "Yes") {
-            return Err("nothing was downloaded".into());
-        }
-    }
-    fs::create_dir_all(folder)?;
-    let license = folder.join("LICENSE.rikai");
-    if !license.exists() {
-        download(&format!("{BASE}/LICENSE"), &license)?;
-    }
-    let part = model.with_extension("part");
-    fetch(&format!("{BASE}/{MODEL}"), &part, SIZE, SHA256)?;
-    fs::rename(&part, model)?;
-    println!("Done. Select some text and run: sokuvert");
+    let [first, second] = config.into.map(|l| l.name());
+    println!("Ready. Everything is translated into {first}, and {first} into {second}.");
+    println!("Another language: sokuvert setup --into CODE");
+    println!("Try it: select some text and run: sokuvert");
     Ok(())
 }

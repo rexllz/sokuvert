@@ -2,7 +2,7 @@
 //! 16-bit mono sound with 16,000 samples per second, as `ffmpeg -i FILM -ac 1 -ar 16000 -f s16le FILE` writes it. The other
 //! folder is the one with the model for Japanese and Korean.
 
-use sokuvert_speech::{Ears, OTHER_LANGUAGES, RATE, Res};
+use sokuvert_speech::{Ears, RATE, Res};
 use std::time::{Duration, Instant};
 
 fn main() -> Res<()> {
@@ -18,9 +18,7 @@ fn main() -> Res<()> {
     // The last sentence ends with silence.
     sound.resize(sound.len() + 2 * RATE, 0.0);
     let start = Instant::now();
-    let other = rest
-        .get(1)
-        .map(|f| (f.as_ref(), OTHER_LANGUAGES.map(String::from).to_vec()));
+    let other = rest.get(1).map(AsRef::as_ref);
     let mut ears = Ears::load(folder.as_ref(), other, threads)?;
     println!("[loaded in {} ms]", start.elapsed().as_millis());
     let mut times = Vec::<Duration>::new();

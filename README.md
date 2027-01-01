@@ -1,4 +1,4 @@
-<h1 align="center"><img src="docs/banner.svg" alt="sokuvert. Select text and see the translation. Chinese and English, offline." width="100%"></h1>
+<h1 align="center"><img src="docs/banner.svg" alt="sokuvert. Select text and see the translation. Many languages, offline." width="100%"></h1>
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-0b76b8" alt="License: MIT"></a>
@@ -18,14 +18,14 @@
 
 ## What is sokuvert?
 
-Read Chinese or English text in the other language without leaving the program you are in.
+Read text in another language without leaving the program you are in.
 
 1. **Select** text anywhere.
 2. **Press** your shortcut. The translation appears next to the pointer.
 3. **Click** it to copy, or click anywhere else to close it.
 
-It runs on your processor, offline. Nothing you select or type leaves the computer.
-Japanese, Korean and [other languages](#other-languages) can be added.
+It translates [many languages](#languages) with one model of 440 MiB, which runs on your processor, offline. Nothing you
+select or type leaves the computer.
 
 <p align="center"><img src="docs/selection.png" alt="Three selected lines of English release notes, with their Chinese translation in a small dark panel below the pointer" width="640"></p>
 
@@ -36,18 +36,18 @@ You need:
 - A Wayland desktop that offers `zwlr_layer_shell_v1`, `ext_data_control_v1` and
   `wp_viewporter`. Tested on niri 26.04. GNOME has no layer shell, so it does not work there.
 - An x86-64 processor with AVX2 or newer. Others work, but slowly.
-- 400 MB of free memory while it runs, and 320 MB on disk.
-- A recent stable Rust toolchain, `libxkbcommon`, `fontconfig`, `curl` and a font with
-  Chinese characters, such as Noto Sans CJK.
+- 500 MB of free memory while it runs, and 470 MB on disk.
+- A recent stable Rust toolchain, `libxkbcommon`, `fontconfig`, `curl` and a font for the
+  languages you read, such as Noto Sans, or Noto Sans CJK for Chinese, Japanese and Korean.
 
 ```sh
 cargo install --locked --git https://github.com/rexllz/sokuvert sokuvert
 sokuvert setup
-sokuvert print "Where is this shop?"
+sokuvert print "この店はどこですか。"
 ```
 
-`setup` asks you to accept the [license of the model](#license) and downloads it.
-The last command should print `这家店在哪里？`.
+`setup` downloads the model and takes the language of your desktop as yours. The last command should ask where this shop
+is, in your language.
 
 To remove everything again:
 
@@ -76,44 +76,42 @@ Write the full path, usually `~/.cargo/bin/sokuvert`, if the compositor does not
 In both, Enter copies and Esc closes. In a terminal, use `sokuvert print "some text"`.
 The [guide](docs/guide.md) lists all keys, commands and settings.
 
-### Other languages
+### Languages
 
-Download the model for other languages once, 1.3 GiB, and name the ones you read:
+sokuvert notices by itself what language a text is in. Everything becomes your language, and your language becomes English,
+or Chinese if yours is English. To choose others:
 
 ```sh
-sokuvert setup ja ko
+sokuvert setup --into de       # everything into German, German into English
+sokuvert setup --into en es    # everything into English, English into Spanish
 ```
 
-It asks which language you want to read. From then on, `Alt+T` translates Japanese and Korean into that language, and
-Chinese and English stay as fast as before. sokuvert notices by itself what language a text is in. `sokuvert help` lists
-the codes.
+You can read Chinese, Dutch, English, French, German, Italian, Japanese, Korean, Portuguese, Russian, Spanish, Swedish,
+Turkish and Vietnamese. Texts can also be in Arabic, Hindi and many other languages.
 
 ### Subtitles
 
-Download the speech model once, 130 MiB, and bind a third key to `sokuvert captions`:
+Download the speech models once, 359 MiB, and bind a third key to `sokuvert captions`:
 
 ```sh
 sokuvert setup captions
 ```
 
-Press the key while a video, a game or a call is playing. A bar at the bottom of the screen shows what is said in the
-other language. sokuvert notices by itself whether somebody speaks Chinese or English. Press the key again to end it.
-
-For films in Japanese or Korean, run `sokuvert setup ja ko` as well. It then also downloads a second speech model,
-229 MiB, and the subtitles change to it and back by themselves. Other languages do not have subtitles yet.
+Press the key while a video, a game or a call is playing. A bar at the bottom of the screen shows what is said, in your
+language. sokuvert notices by itself whether somebody speaks Chinese, English, Japanese or Korean. Press the key again to
+end it. Other languages do not have subtitles yet.
 
 <p align="center"><img src="docs/captions.png" alt="Two lines of Chinese subtitles in a dark bar" width="640"></p>
 
 ## What to expect
 
-The model for Chinese and English is small: it has half a billion parameters. Everyday text, documentation and messages come out
-well. It can still be wrong, and it guesses at names and at special terms from
-games or trades. Check anything that matters.
+The model is small for what it does. Everyday text, documentation and messages come out well. It can still be wrong, and it
+guesses at names and at special terms from games or trades. Check anything that matters.
 
-Without the model for other languages, the panel names the language and the command to add it, instead of making
-something up. Two things are hard to tell apart:
+Two things are hard to tell apart:
 
-- A few words in French or German look like English. Name these languages in `setup`, and four words are enough.
+- A few words in French or German look like English. Name the languages you meet often in the
+  [settings](docs/guide.md#settings), and four words are enough.
 - Japanese without any kana can look like Chinese.
 
 Subtitles follow clear speech well, also with music behind it. They get names wrong, and can miss words when several
@@ -127,27 +125,17 @@ Measured on a laptop with a Ryzen 9 9955HX, 12 threads, no graphics card used:
 | | Time |
 | --- | --- |
 | From the shortcut to the first translated words | 15 ms |
-| The same, if the background program has to start first | 58 ms |
+| The same, if the background program has to start first | 135 ms |
 | A question of 4 words, complete | 30 ms |
-| A paragraph of 77 words, complete | 0.6 s |
-| A text of 2,300 words, complete | 4.4 s |
-
-With the model for other languages:
-
-| | Time |
-| --- | --- |
-| A Japanese question, complete | 0.12 s |
-| A Japanese paragraph of four sentences, complete | 1.6 s |
-| Loading the model, if it was not used for five minutes | 0.12 s |
+| A paragraph of 82 words, complete | 0.5 s |
+| A Japanese paragraph of four sentences, complete | 0.3 s |
+| A text of 2,300 words, complete | 3.8 s |
 
 Your numbers depend mostly on how fast the processor can read its memory.
 [How the engine works](docs/engine.md) explains why, and how to measure it yourself.
 
-The model for other languages needs 1.4 GB of memory while it is in use, and is freed five minutes later.
-
-While subtitles are on, they keep about one processor core busy and need about 600 MB of memory. Being ready for
-Japanese and Korean adds about 240 MB. While somebody speaks one of them, it is two to three cores and 1.7 GB, most of
-it the large translation model.
+The background program needs about 340 MB of memory, and up to 680 MB during a long text. It ends after 15 minutes without
+use. While subtitles are on, it keeps one to two processor cores busy and needs about 800 MB.
 
 ## Help and contributing
 
@@ -158,15 +146,10 @@ change. Security problems go through [SECURITY.md](SECURITY.md).
 
 The code is under the [MIT license](LICENSE).
 
-The models are not part of this repository and have their own licenses. The one for Chinese and English is
-[Rikai Chinese-English Translation 0.5B](https://huggingface.co/rikai-translate/Rikai-Chinese-English-Translation-0.5B)
-by rikai LLC, under the
-[rikAI Community License](https://huggingface.co/rikai-translate/Rikai-Chinese-English-Translation-0.5B-GGUF/blob/c99633c68181657a7dfc3abb3d88001e5114aacd/LICENSE).
-It is free for personal use and study, and for people and organizations with a
-yearly revenue of up to US$300,000. Others need a commercial license from rikai.
-This project is not affiliated with rikai.
-
-Other languages use [Hy-MT3 1.8B](https://huggingface.co/tencent/Hy-MT3-1.8B) by Tencent, under the Apache License 2.0.
+The models are not part of this repository and have their own licenses. The translation model is
+[Hy-MT3 1.8B](https://huggingface.co/tencent/Hy-MT3-1.8B) by Tencent, in the
+[version with 1.25 bits per weight](https://huggingface.co/AngelSlim/Hy-MT3-1.8B-1.25bit-GGUF) by AngelSlim, under the
+Apache License 2.0. This project is not affiliated with Tencent.
 
 Subtitles use [X-ASR](https://github.com/Gilgamesh-J/X-ASR), converted by
 [k2-fsa](https://github.com/k2-fsa/sherpa-onnx), under the Apache License 2.0. Those in Japanese and Korean use

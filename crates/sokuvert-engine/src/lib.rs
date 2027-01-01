@@ -1,5 +1,4 @@
-//! Translates on the processor with a small language model from a GGUF file: Rikai between Chinese and English, or Hy-MT3
-//! between many languages.
+//! Translates on the processor between many languages, with the small language model Hy-MT3 from a GGUF file.
 //!
 //! It does one thing: one text at a time, with the shortest possible wait. What the model has read stays in memory, so a
 //! text that only grew or changed at its end is read again from there. Long texts are cut into pieces that are translated
@@ -15,10 +14,10 @@ mod pieces;
 mod team;
 mod words;
 
-use memmap2::{Mmap, UncheckedAdvice};
+use memmap2::Mmap;
 use model::{BATCH, Memory, Model, Part};
 use std::{fs::File, ops::ControlFlow, path::Path, sync::Arc, time::Duration, time::Instant};
-use words::{Rule, Words};
+use words::Words;
 
 pub use language::{Language, Source};
 
@@ -105,13 +104,8 @@ impl Translator {
             )
         });
         let (model, words) = (model?, words?);
-        // Most of the file was copied and is not needed again. What is, the system brings back by itself.
-        // SAFETY: nothing was changed in this read-only view of a file, so nothing can be lost.
-        unsafe { file.unchecked_advise(UncheckedAdvice::DontNeed)? };
-        let end = words.special(match words.rule {
-            Rule::Qwen => "<|im_end|>",
-            Rule::Hunyuan => "<｜hy_place▁holder▁no▁2｜>",
-        })?;
+        model.forget_file()?;
+        let end = words.special("<｜hy_place▁holder▁no▁2｜>")?;
         let translator = Self {
             model,
             words,
@@ -128,7 +122,7 @@ impl Translator {
 
     /// The request in the exact form that the model was trained on.
     fn request(&self, text: &str, to: Language) -> Res<Vec<u32>> {
-        let order = if to.is_basic() && self.words.rule == Rule::Qwen || to == Language::Chinese {
+        let order = if to == Language::Chinese {
             let name = to.chinese_name();
             format!("将以下文本翻译为{name}，注意只需要输出翻译后的结果，不要额外解释：\n\n{text}")
         } else {
@@ -138,25 +132,12 @@ impl Translator {
                  any additional explanation:\n\n{text}"
             )
         };
-        let mut words = Vec::new();
-        match self.words.rule {
-            Rule::Qwen if !to.is_basic() => return Err("this model knows only Chinese and English".into()),
-            Rule::Qwen => {
-                let begin = self.words.special("<|im_start|>")?;
-                words.push(begin);
-                self.words.cut(&format!("user\n{order}"), &mut words);
-                words.push(self.end);
-                self.words.cut("\n", &mut words);
-                words.push(begin);
-                self.words.cut("assistant\n", &mut words);
-            }
-            Rule::Hunyuan => {
-                words.push(self.words.special("<｜hy_begin▁of▁sentence｜>")?);
-                words.push(self.words.special("<｜hy_User｜>")?);
-                self.words.cut(&order, &mut words);
-                words.push(self.words.special("<｜hy_Assistant｜>")?);
-            }
-        }
+        let mut words = vec![
+            self.words.special("<｜hy_begin▁of▁sentence｜>")?,
+            self.words.special("<｜hy_User｜>")?,
+        ];
+        self.words.cut(&order, &mut words);
+        words.push(self.words.special("<｜hy_Assistant｜>")?);
         Ok(words)
     }
 
@@ -300,6 +281,7 @@ impl Translator {
             (session.memory, session.words) = Default::default();
         }
         report.total = start.elapsed();
+        self.model.forget_file()?;
         Ok(report)
     }
 
@@ -411,65 +393,12 @@ mod tests {
 
     fn all(t: &mut Translator, text: &str) -> (String, Report) {
         let mut out = String::new();
-        let to = Language::target(Language::of(text, &[]), Language::Chinese);
+        let to = Language::target(Language::of(text, &[]), [Language::Chinese, Language::English]);
         let report = t.translate(text, to, |part| {
             out += part;
             ControlFlow::Continue(())
         });
         (out, report.unwrap())
-    }
-
-    #[test]
-    #[ignore = "needs the model"]
-    fn cuts_text_like_llama_cpp() {
-        let t = model();
-        let expected: [(&str, &[u32]); 6] = [
-            (
-                "Hello,   world!  Don't stop -- it's 3:45 PM (UTC+8).",
-                &[
-                    8020, 11, 256, 1806, 0, 220, 3902, 929, 2734, 1152, 430, 589, 220, 18, 25, 19, 20, 5132, 318,
-                    15575, 10, 23, 564,
-                ],
-            ),
-            (
-                "Tabs\tand\nnew lines\n\n\nthree of them",
-                &[51, 3167, 197, 435, 198, 917, 4557, 1366, 19559, 314, 1087],
-            ),
-            (
-                "伊芙（EVE）的纳米服，售价￥68.00元；限时8折！！！",
-                &[
-                    47029, 50182, 8163, 36, 4039, 6433, 7777, 57291, 27614, 3499, 53643, 39208, 21, 23, 13, 15, 15,
-                    16860, 17859, 63748, 23, 46551, 21475, 5484,
-                ],
-            ),
-            (
-                "日本語のテキスト 한국어 Привет мир مرحبا 👍🏽🎮",
-                &[
-                    47815, 28382, 252, 12175, 2594, 228, 159, 36560, 159, 16836, 2594, 230, 220, 169, 243, 250, 166,
-                    113, 255, 168, 244, 112, 1245, 253, 141, 222, 1734, 4824, 1456, 141, 224, 1245, 120, 1734, 141,
-                    222, 16900, 148, 109, 148, 255, 148, 101, 5016, 9059, 239, 235, 7710, 237, 121, 7710, 236, 106,
-                ],
-            ),
-            (
-                "I'LL SAY 'TWAS THE KNIGHT'S 2nd \"best\" sword... https://store.steampowered.com/app/3596180/?l=schinese",
-                &[
-                    40, 6, 3713, 326, 2810, 362, 29410, 1836, 2936, 21497, 4162, 10538, 220, 17, 302, 328, 12234, 1,
-                    15005, 1093, 3388, 1091, 3897, 1207, 68, 1102, 41351, 891, 8679, 14, 18, 20, 24, 21, 16, 23, 15,
-                    13457, 75, 28, 15508, 6275,
-                ],
-            ),
-            (
-                "“Emil’s Shop” is a mobile item shop that freely moves around the Wastelands and the Great Desert open areas.",
-                &[
-                    1982, 2153, 319, 738, 11045, 842, 372, 264, 5527, 1461, 6819, 427, 18225, 8795, 2065, 279, 463,
-                    555, 300, 2654, 321, 279, 7148, 27089, 1720, 4992, 13,
-                ],
-            ),
-        ];
-        for (text, words) in expected {
-            let request = t.request(text, Language::Chinese).unwrap();
-            assert_eq!(&request[21..request.len() - 5], words, "{text}");
-        }
     }
 
     #[test]
@@ -549,16 +478,10 @@ mod tests {
         assert_eq!(together, all(&mut t, &text).0, "what is remembered must not matter");
     }
 
-    /// Needs the model for many languages: `SOKUVERT_LARGE_MODEL=FILE`
-    fn large_model() -> Translator {
-        let file = std::env::var("SOKUVERT_LARGE_MODEL").expect("SOKUVERT_LARGE_MODEL names the model file");
-        Translator::load(Path::new(&file), None).unwrap()
-    }
-
     #[test]
-    #[ignore = "needs the model for many languages"]
-    fn the_large_model_cuts_text_like_llama_cpp() {
-        let t = large_model();
+    #[ignore = "needs the model"]
+    fn cuts_text_like_llama_cpp() {
+        let t = model();
         let expected: [(&str, &[u32]); 3] = [
             (
                 "a\u{200b}\u{200d} b 👍🏽\u{200d}🚀 #hash (x) $99.99 1,234,567²",
@@ -590,16 +513,16 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "needs the model for many languages"]
-    fn the_large_model_translates_between_many_languages() {
+    #[ignore = "needs the model"]
+    fn translates_between_many_languages() {
         use Language::*;
-        let mut t = large_model();
+        let mut t = model();
         t.warm_up(&[Chinese]).unwrap();
         for (text, to, answer) in [
             (
                 "저는 내일 친구와 함께 영화를 보러 갈 거예요.",
                 Chinese,
-                "我明天会和朋友一起去看电影。",
+                "我明天要和朋友一起去看电影。",
             ),
             (
                 "¿Dónde está la estación de tren más cercana?",
@@ -609,7 +532,7 @@ mod tests {
             (
                 "この門は夜明けまで開かない。",
                 English,
-                "This gate does not open until dawn.",
+                "This gate will not open until dawn.",
             ),
         ] {
             let mut out = String::new();
@@ -620,12 +543,5 @@ mod tests {
             assert!(t.translate(text, to, show).unwrap().complete);
             assert_eq!(out, answer);
         }
-    }
-
-    #[test]
-    #[ignore = "needs the model"]
-    fn the_small_model_refuses_other_languages() {
-        let result = model().translate("Hello", Language::Japanese, |_| ControlFlow::Continue(()));
-        assert!(result.is_err());
     }
 }

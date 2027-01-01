@@ -21,7 +21,7 @@ fn main() -> Res<()> {
     );
     for text in std::fs::read_to_string(file)?.split("\n===\n") {
         let mut out = String::new();
-        let to = Language::target(Language::of(text, &[]), Language::Chinese);
+        let to = Language::target(Language::of(text, &[]), [Language::Chinese, Language::English]);
         let r = t.translate(text, to, |part| {
             out += part;
             ControlFlow::Continue(())

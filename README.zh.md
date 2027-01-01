@@ -1,4 +1,4 @@
-<h1 align="center"><img src="docs/banner.svg" alt="sokuvert：选中文字，立刻看到译文。中英互译，离线运行。" width="100%"></h1>
+<h1 align="center"><img src="docs/banner.svg" alt="sokuvert：选中文字，立刻看到译文。支持多种语言，离线运行。" width="100%"></h1>
 
 <p align="center">
   <a href="README.md">English</a> ·
@@ -11,13 +11,13 @@
 
 ## sokuvert 是什么？
 
-不用离开正在用的程序，就能把中文看成英文，或把英文看成中文。
+不用离开正在用的程序，就能看懂别的语言。
 
 1. **选中**任何地方的文字。
 2. **按**快捷键，译文出现在鼠标旁边。
 3. **点**译文就复制，点别处就关闭。
 
-它在你自己的处理器上离线运行，选中和输入的内容都不会离开这台电脑。日语、韩语和[其他语言](#其他语言)可以另外添加。
+一个 440 MiB 的模型就能翻译[多种语言](#语言)。它在你自己的处理器上离线运行，选中和输入的内容都不会离开这台电脑。
 
 <p align="center"><img src="docs/selection.png" alt="选中了三行英文更新说明，鼠标下方的深色小窗里是中文译文" width="640"></p>
 
@@ -27,16 +27,16 @@
 
 - 支持 `zwlr_layer_shell_v1`、`ext_data_control_v1` 和 `wp_viewporter` 的 Wayland 桌面。已在 niri 26.04 上测试。GNOME 没有 layer shell，用不了。
 - 支持 AVX2 或更新指令集的 x86-64 处理器。其他处理器也能运行，但比较慢。
-- 运行时 400 MB 空闲内存，320 MB 硬盘空间。
+- 运行时 500 MB 空闲内存，470 MB 硬盘空间。
 - 较新的稳定版 Rust、`libxkbcommon`、`fontconfig`、`curl`，以及一款中文字体，例如思源黑体。
 
 ```sh
 cargo install --locked --git https://github.com/rexllz/sokuvert sokuvert
 sokuvert setup
-sokuvert print "Where is this shop?"
+sokuvert print "この店はどこですか。"
 ```
 
-`setup` 会先请你接受[模型的许可](#许可)，再下载模型。最后一条命令应该输出 `这家店在哪里？`。
+`setup` 会下载模型，并把桌面的语言当作你的语言。桌面是中文时，最后一条命令应该输出 `这家店在哪里？`。桌面是英文但想看中文，就运行 `sokuvert setup --into zh`。
 
 完全卸载：
 
@@ -63,37 +63,36 @@ Alt+Shift+T repeat=false { spawn "sokuvert" "type"; }
 
 两种小窗里都可以按回车复制、按 Esc 关闭。在终端里用 `sokuvert print "文字"`。全部按键、命令和设置见[使用指南](docs/guide.zh.md)。
 
-### 其他语言
+### 语言
 
-下载一次其他语言的模型（1.3 GiB），并写上你会读到的语言：
+文字是什么语言会自动判断。所有外语都译成你的语言，你的语言译成英语；如果你的语言就是英语，则译成中文。想换别的：
 
 ```sh
-sokuvert setup ja ko
+sokuvert setup --into zh       # 都译成中文，中文译成英语
+sokuvert setup --into zh ja    # 都译成中文，中文译成日语
 ```
 
-它会问你想看哪种语言。之后 `Alt+T` 就会把日语和韩语译成这种语言，中英互译和以前一样快。文字是什么语言会自动判断。全部语言代码见 `sokuvert help`。
+可以译成中文、英语、日语、韩语、法语、德语、西班牙语、葡萄牙语、意大利语、荷兰语、瑞典语、俄语、土耳其语和越南语。原文还可以是阿拉伯语、印地语等更多语言。
 
 ### 实时字幕
 
-先下载一次语音模型（130 MiB），再给 `sokuvert captions` 绑定第三个快捷键：
+先下载一次语音模型（359 MiB），再给 `sokuvert captions` 绑定第三个快捷键：
 
 ```sh
 sokuvert setup captions
 ```
 
-播放视频、游戏或通话时按一下，屏幕下方就会用另一种语言显示正在说的话。说的是中文还是英文会自动识别。再按一次关闭。
-
-要看日语或韩语影片，再运行 `sokuvert setup ja ko`。它会另外下载一个 229 MiB 的语音模型，字幕会自动切换过去，也会自动切回来。其他语言暂时没有字幕。
+播放视频、游戏或通话时按一下，屏幕下方就会用你的语言显示正在说的话。说的是中文、英语、日语还是韩语会自动识别。再按一次关闭。其他语言暂时没有字幕。
 
 <p align="center"><img src="docs/captions.png" alt="深色字幕条里的两行中文字幕" width="640"></p>
 
 ## 译文质量
 
-中英文模型很小，只有 5 亿参数。日常文字、文档和消息翻得不错，但仍会出错，遇到人名、游戏或行业术语只能猜。重要内容请自己核对。
+模型很小，日常文字、文档和消息翻得不错，但仍会出错，遇到人名、游戏或行业术语只能猜。重要内容请自己核对。
 
-没有下载其他语言的模型时，小窗会说明这是什么语言、运行什么命令来添加，不会乱编。有两种情况不容易分清：
+有两种情况不容易分清：
 
-- 只有几个词的法语或德语看起来像英语。在 `setup` 里写上这些语言，四个词就够判断。
+- 只有几个词的法语或德语看起来像英语。在[设置](docs/guide.zh.md#设置)里写上常见的语言，四个词就够判断。
 - 完全没有假名的日文可能会被当成中文。
 
 说话清楚时字幕跟得上，有配乐也可以。人名容易错，几个人同时说话或声音嘈杂时会漏词。还没说完的那一行会一直变，直到这句话结束。换一种语言说话时，字幕一般两到四秒跟上，这时可能漏掉歌曲和很短的喊话。
@@ -105,24 +104,15 @@ sokuvert setup captions
 | | 时间 |
 | --- | --- |
 | 从按下快捷键到出现第一批译文 | 15 毫秒 |
-| 同上，但后台程序还没启动 | 58 毫秒 |
+| 同上，但后台程序还没启动 | 135 毫秒 |
 | 4 个词的问句，全部译完 | 30 毫秒 |
-| 77 个词的段落，全部译完 | 0.6 秒 |
-| 2300 个词的长文，全部译完 | 4.4 秒 |
-
-使用其他语言的模型时：
-
-| | 时间 |
-| --- | --- |
-| 一句日语问句，全部译完 | 0.12 秒 |
-| 四句话的日语段落，全部译完 | 1.6 秒 |
-| 五分钟没用过，重新加载模型 | 0.12 秒 |
+| 82 个词的段落，全部译完 | 0.5 秒 |
+| 四句话的日语段落，全部译完 | 0.3 秒 |
+| 2300 个词的长文，全部译完 | 3.8 秒 |
 
 实际速度主要取决于处理器读内存有多快。原因和自己测量的方法见[引擎说明（英文）](docs/engine.md)。
 
-其他语言的模型使用时占 1.4 GB 内存，五分钟不用就释放。
-
-开着字幕时，大约一直占用一个处理器核心和 600 MB 内存。装了日语和韩语的语音模型后多占约 240 MB；有人说日语或韩语时，占用两到三个核心和 1.7 GB，大部分是那个大的翻译模型。
+后台程序约占 340 MB 内存，翻译长文时最多约 680 MB，15 分钟不用就自动退出。开着字幕时，大约占用一到两个处理器核心和 800 MB 内存。
 
 ## 帮助和参与
 
@@ -132,8 +122,6 @@ sokuvert setup captions
 
 代码使用 [MIT 许可](LICENSE)。
 
-模型都不在这个仓库里，各有自己的许可。中英文模型是 rikai LLC 的[Rikai Chinese-English Translation 0.5B](https://huggingface.co/rikai-translate/Rikai-Chinese-English-Translation-0.5B)，使用[rikAI Community License](https://huggingface.co/rikai-translate/Rikai-Chinese-English-Translation-0.5B-GGUF/blob/c99633c68181657a7dfc3abb3d88001e5114aacd/LICENSE)：个人使用和学习免费，年收入不超过 30 万美元的个人和组织也免费，其他情况要向 rikai 购买商业许可。本项目与 rikai 没有关联。
-
-其他语言使用腾讯的 [Hy-MT3 1.8B](https://huggingface.co/tencent/Hy-MT3-1.8B)，采用 Apache License 2.0。
+模型都不在这个仓库里，各有自己的许可。翻译模型是腾讯的 [Hy-MT3 1.8B](https://huggingface.co/tencent/Hy-MT3-1.8B)，用的是 AngelSlim 制作的[每个权重 1.25 位的版本](https://huggingface.co/AngelSlim/Hy-MT3-1.8B-1.25bit-GGUF)，采用 Apache License 2.0。本项目与腾讯没有关联。
 
 字幕使用 [X-ASR](https://github.com/Gilgamesh-J/X-ASR)，由 [k2-fsa](https://github.com/k2-fsa/sherpa-onnx) 转换格式，采用 Apache License 2.0。日语和韩语字幕使用阿里巴巴 FunASR 的 [SenseVoice Small](https://github.com/FunAudioLLM/SenseVoice)，同样由 k2-fsa 转换格式，采用 [FunASR Model License](https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE)。

@@ -2,7 +2,6 @@
 
 use crate::{Res, text::Color};
 use sokuvert_engine::{Language, Source};
-use sokuvert_speech::OTHER_LANGUAGES;
 use std::{env, path::PathBuf, time::Duration};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -28,15 +27,6 @@ const LIGHT: Colors = Colors {
     accent: Color([28, 98, 214, 255]),
 };
 
-/// What to do with a text: the language it seems to be in, the one to translate it into, and which model does that.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Route {
-    pub from: Source,
-    pub to: Language,
-    /// The large model for many languages instead of the fast one for Chinese and English.
-    pub large: bool,
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
     colors: [Option<Color>; 4],
@@ -46,20 +36,16 @@ pub struct Config {
     pub keep: Duration,
     pub threads: Option<usize>,
     pub model: PathBuf,
-    /// The model for other languages than Chinese and English.
-    pub large_model: PathBuf,
-    /// The other languages that the reader meets. They are recognized in shorter texts.
+    /// Languages with Latin letters that the reader meets often. They are recognized in shorter texts.
     pub languages: Vec<Language>,
-    /// What these are translated into.
-    pub into: Language,
+    /// What everything is translated into, and what that language itself is translated into.
+    pub into: [Language; 2],
     /// The folder with the speech model for subtitles.
     pub speech: PathBuf,
-    /// The folder with the speech model for other languages.
+    /// The folder with the speech model for Japanese and Korean.
     pub other_speech: PathBuf,
     /// The sound output to write subtitles for, instead of the usual one.
     pub listen_to: Option<String>,
-    /// The command to start instead of the panel if no model can translate the selected text.
-    pub other: Option<String>,
 }
 
 /// A folder from the XDG rules: the variable if it is set to a full path, otherwise the usual place at home.
@@ -72,9 +58,50 @@ fn folder(variable: &str, usual: &str) -> Res<PathBuf> {
         .join("sokuvert"))
 }
 
-/// Where `sokuvert setup` writes down the chosen languages. The settings themselves belong to the user.
+/// Where `sokuvert setup` writes down the chosen language. The settings themselves belong to the user.
 pub fn choice() -> Res<PathBuf> {
     Ok(folder("XDG_DATA_HOME", ".local/share")?.join("languages"))
+}
+
+/// The language of the desktop, if it is one to translate into.
+pub fn usual() -> Language {
+    ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .iter()
+        .filter_map(|name| env::var(name).ok())
+        .find(|value| !value.is_empty())
+        .and_then(|value| Language::from_code(value.get(..2)?))
+        .filter(|l| l.can_be_shown())
+        .unwrap_or(Language::English)
+}
+
+/// The two languages to translate into. Without a wish for the second one it is English, or Chinese for English.
+pub fn readers(first: Language, second: Option<Language>) -> [Language; 2] {
+    let usual = if first == Language::English {
+        Language::Chinese
+    } else {
+        Language::English
+    };
+    [first, second.filter(|&s| s != first).unwrap_or(usual)]
+}
+
+/// Reads one or two codes of languages that can be translated into.
+pub fn read_readers<'a>(codes: impl IntoIterator<Item = &'a str>) -> Result<[Language; 2], String> {
+    let mut languages = Vec::new();
+    for code in codes {
+        let language = Language::from_code(code).ok_or(format!("unknown language: {code}. See: sokuvert help"))?;
+        if !language.can_be_shown() {
+            return Err(format!(
+                "{} cannot be shown yet, so it cannot be translated into",
+                language.name()
+            ));
+        }
+        languages.push(language);
+    }
+    match languages[..] {
+        [first] => Ok(readers(first, None)),
+        [first, second] if first != second => Ok([first, second]),
+        _ => Err("give one language, or two different ones".into()),
+    }
 }
 
 fn color(text: &str) -> Option<Color> {
@@ -95,14 +122,12 @@ impl Config {
             font_size: 15.0,
             keep: Duration::from_secs(15 * 60),
             threads: None,
-            model: folder("XDG_DATA_HOME", ".local/share")?.join("rikai-0.5b-q4_k_m.gguf"),
-            large_model: folder("XDG_DATA_HOME", ".local/share")?.join("hy-mt3-1.8b-q4_k_m.gguf"),
+            model: folder("XDG_DATA_HOME", ".local/share")?.join("hy-mt3-1.8b-1.25bit.gguf"),
             languages: Vec::new(),
-            into: Language::Chinese,
+            into: readers(usual(), None),
             speech: folder("XDG_DATA_HOME", ".local/share")?.join("x-asr-zh-en"),
             other_speech: folder("XDG_DATA_HOME", ".local/share")?.join("sense-voice"),
             listen_to: None,
-            other: None,
         })
     }
 
@@ -118,44 +143,19 @@ impl Config {
         Ok(config)
     }
 
-    /// The codes of the chosen languages that subtitles can be made for, besides Chinese and English.
-    pub fn spoken(&self) -> Vec<String> {
-        let codes = self.languages.iter().map(|l| l.code());
-        codes
-            .filter(|c| OTHER_LANGUAGES.contains(c))
-            .map(String::from)
-            .collect()
+    /// What to translate `text` into.
+    pub fn target(&self, text: &str) -> Language {
+        Language::target(Language::of(text, &self.languages), self.into)
     }
 
-    /// How to translate something that was said. `language` is its code if it is neither Chinese nor English.
-    pub fn route_speech(&self, text: &str, language: Option<&str>) -> Route {
+    /// What to translate something into that was said. `language` is its code if it is neither Chinese nor English.
+    pub fn target_of_speech(&self, text: &str, language: Option<&str>) -> Language {
         let other = language.and_then(Language::from_code);
-        let from = Source::Known(other.unwrap_or(match Language::of(text, &[]) {
+        let from = other.unwrap_or(match Language::of(text, &[]) {
             Source::Known(Language::Chinese) => Language::Chinese,
             _ => Language::English, // The quick speech model knows only these two, whatever its words look like.
-        }));
-        let (to, large) = (Language::target(from, self.into), other.is_some());
-        Route { from, to, large }
-    }
-
-    /// How to translate `text`, or why it is not possible.
-    pub fn route(&self, text: &str) -> Result<Route, String> {
-        self.route_with(text, self.model.exists(), self.large_model.exists())
-    }
-
-    fn route_with(&self, text: &str, small: bool, large: bool) -> Result<Route, String> {
-        let from = Language::of(text, &self.languages);
-        let to = Language::target(from, self.into);
-        let basic = matches!(from, Source::Known(l) if l.is_basic());
-        if !basic && !large {
-            return Err(match from {
-                Source::Known(l) => format!("This looks like {}. Run: sokuvert setup {}", l.name(), l.code()),
-                Source::Other => "This is another language. Run: sokuvert help".into(),
-            });
-        }
-        // Without the small model, the large one translates everything.
-        let large = large && !(basic && small);
-        Ok(Route { from, to, large })
+        });
+        Language::target(Source::Known(from), self.into)
     }
 
     fn read(&mut self, text: &str) -> Res<()> {
@@ -196,12 +196,7 @@ impl Config {
                     let codes = value.split_whitespace().map(Language::from_code);
                     self.languages = codes.collect::<Option<_>>().ok_or_else(wrong)?;
                 }
-                "into" => {
-                    self.into = Language::from_code(value)
-                        .filter(|l| l.can_be_shown())
-                        .ok_or_else(wrong)?
-                }
-                "other" => self.other = Some(value.into()).filter(|v: &String| !v.is_empty()),
+                "into" => self.into = read_readers(value.split_whitespace()).map_err(|_| wrong())?,
                 _ => return Err(wrong().into()),
             }
         }
@@ -226,51 +221,46 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_text_finds_its_model() {
-        let mut c = Config::standard().unwrap();
-        let route = |c: &Config, text, small, large| c.route_with(text, small, large).map(|r| (r.to, r.large));
+    fn every_text_finds_its_language() {
         use Language::*;
-        // Chinese and English never wait for the large model.
-        assert_eq!(route(&c, "Where is this shop?", true, true), Ok((Chinese, false)));
-        assert_eq!(route(&c, "这家店在哪里？", true, true), Ok((English, false)));
-        assert_eq!(route(&c, "この店はどこですか", true, true), Ok((Chinese, true)));
-        assert_eq!(route(&c, "ร้านนี้อยู่ที่ไหน", true, true), Ok((Chinese, true)));
-        assert_eq!(route(&c, "Where is this shop?", false, true), Ok((Chinese, true)));
-        assert_eq!(route(&c, "Where is this shop?", false, false), Ok((Chinese, false)));
-        let error = route(&c, "이 가게는 어디에 있나요?", true, false).unwrap_err();
-        assert!(error.contains("Korean") && error.ends_with("setup ko"), "{error}");
-        c.read("languages = ja fr\ninto = en").unwrap();
-        assert_eq!(route(&c, "この店はどこですか", true, true), Ok((English, true)));
-        assert_eq!(route(&c, "Où est ce magasin ?", true, true), Ok((English, true)));
-        assert_eq!(route(&c, "Where is this shop?", true, true), Ok((Chinese, false)));
+        let mut c = Config::standard().unwrap();
+        c.read("into = zh").unwrap();
+        for (text, to) in [
+            ("Where is this shop?", Chinese),
+            ("这家店在哪里？", English),
+            ("この店はどこですか", Chinese),
+            ("ร้านนี้อยู่ที่ไหน", Chinese),
+        ] {
+            assert_eq!(c.target(text), to, "{text}");
+        }
+        c.read("into = en fr\nlanguages = fr").unwrap();
+        assert_eq!(c.target("Où est ce magasin ?"), English);
+        assert_eq!(c.target("Where is this shop?"), French);
     }
 
     #[test]
-    fn speech_goes_to_the_model_that_knows_it() {
-        let mut c = Config::standard().unwrap();
-        c.read("languages = fr ja").unwrap();
-        assert_eq!(c.spoken(), ["ja"]);
+    fn speech_is_taken_for_what_the_model_heard() {
         use Language::*;
-        for (text, language, to, large) in [
-            ("了解。", Some("ja"), Chinese, true),
-            ("了解。", None, English, false),
-            ("Je ne sais pas du tout ce que tu veux dire.", None, Chinese, false),
+        let mut c = Config::standard().unwrap();
+        c.read("into = zh").unwrap();
+        for (text, language, to) in [
+            ("了解。", Some("ja"), Chinese),
+            ("了解。", None, English),
+            ("Je ne sais pas du tout ce que tu veux dire.", None, Chinese),
         ] {
-            let r = c.route_speech(text, language);
-            assert_eq!((r.to, r.large), (to, large), "{text}");
+            assert_eq!(c.target_of_speech(text, language), to, "{text}");
         }
     }
 
     #[test]
     fn reads_settings_and_names_mistakes() {
         let mut c = Config::standard().unwrap();
-        c.read("# mine\n\ntheme = light\naccent=#a9b665\n background = #282828f0\nkeep-minutes = 0.5\nfont-size=17\nother = a --b=c\nlisten-to = speakers")
+        c.read("# mine\n\ntheme = light\naccent=#a9b665\n background = #282828f0\nkeep-minutes = 0.5\nfont-size=17\nlisten-to = speakers")
             .unwrap();
         assert_eq!(c.colors(true).accent, Color([0xa9, 0xb6, 0x65, 255]));
         assert_eq!(c.colors(true).background, Color([0x28, 0x28, 0x28, 0xf0]));
         assert_eq!(c.colors(true).text, LIGHT.text);
         assert_eq!((c.keep, c.font_size), (Duration::from_secs(30), 17.0));
-        assert_eq!(c.other.as_deref(), Some("a --b=c"));
         assert_eq!(c.listen_to.as_deref(), Some("speakers"));
         for wrong in [
             "text = blue",
@@ -281,6 +271,8 @@ mod tests {
             "keep-minutes = NaN",
             "languages = ja klingon",
             "into = ar",
+            "into = de de",
+            "into =",
         ] {
             let error = c.read(&format!("\n{wrong}")).unwrap_err().to_string();
             assert!(error.contains("line 2") && error.contains(wrong), "{error}");

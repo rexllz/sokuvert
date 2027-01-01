@@ -19,27 +19,25 @@
 
 | 命令 | 作用 |
 | --- | --- |
-| `sokuvert` | 翻译选中的文字。中文译成英文，英文译成中文，添加的语言译成你的语言。 |
+| `sokuvert` | 把选中的文字译成你的语言；选中的就是你的语言时，译成第二语言。 |
 | `sokuvert type` | 打开输入框，边打字边翻译，支持输入法。 |
 | `sokuvert captions` | 打开或关闭电脑声音的实时字幕。 |
 | `sokuvert print [文字]` | 在终端输出译文，也可以从标准输入读取。 |
-| `sokuvert setup` | 下载模型。加 `--accept-license` 就不再询问许可。 |
-| `sokuvert setup ja ko` | 添加语言，这里是日语和韩语。每次写的语言会替换上一次的。加 `--into zh` 可以指定译成什么语言，不再询问。如果已经装了字幕，还会下载日语和韩语的语音模型。 |
-| `sokuvert setup captions` | 下载字幕用的语音模型，需要 `tar` 和 `bzip2`。 |
+| `sokuvert setup` | 下载翻译模型。第一次运行时把桌面的语言当作你的语言。 |
+| `sokuvert setup --into zh` | 以后都译成中文，中文译成英语。再写一个代码可以替换英语。 |
+| `sokuvert setup captions` | 下载字幕用的两个语音模型，需要 `tar` 和 `bzip2`。 |
 | `sokuvert stop` | 结束后台程序，释放内存。 |
 | `sokuvert serve` | 后台程序本身。只有想看它的报错时才需要手动启动。 |
 
 ## 后台程序
 
-第一次使用时会启动一个程序，把模型留在内存里，约占 360 MB。15 分钟不用就自动退出。如果剪贴板里还是它提供的译文，就只释放模型，等你复制了别的内容再退出。
-
-其他语言的模型在需要时才加载，另占 1.4 GB，最后一次使用五分钟后释放。
+第一次使用时会启动一个程序，把模型留在内存里，约占 340 MB。15 分钟不用就自动退出。如果剪贴板里还是它提供的译文，就只释放模型，等你复制了别的内容再退出。
 
 ## 实时字幕
 
 字幕需要 PipeWire 自带的 `pw-record`。当前声音输出里的所有声音它都能听到，不管来自哪个程序，但不会用麦克风。音量可以调小，但静音后可能就听不到了。点击会穿过字幕条，五秒没人说话就自动消失。
 
-运行过 `sokuvert setup ja ko` 后，字幕也能听懂日语和韩语，两条 setup 命令先后都可以。平时仍由中英文的快速模型来听。只有刚开始有人说话、快速模型没把握时，以及每隔 30 秒，才会问第二个模型这是什么语言。如果是你选的语言，就由它接手，并从最近五秒重新听起，直到连续两句是中文或英文。
+字幕有两个语音模型。平时由中英文的快速模型来听。只有刚开始有人说话、快速模型没把握时，以及每隔 30 秒，才会问第二个模型这是什么语言。如果是日语或韩语，就由它接手，并从最近五秒重新听起，直到连续两句是中文或英文。
 
 想给别的输出加字幕，就把 `listen-to` 设成它的名字，用 `pactl list short sinks` 可以查到。
 
@@ -60,15 +58,14 @@ accent = #a9b665
 keep-minutes = 15
 # 使用的处理器核心数，默认是四分之三
 threads = 6
-# `sokuvert setup` 里选的语言，以及译成什么语言
-languages = ja ko
-into = zh
-# 选中的文字没有模型能翻译时，不显示提示，改为执行这个命令
-other = my-other-translator --from-selection
+# 你的语言，以及你的语言译成什么。优先于 `sokuvert setup --into`
+into = zh en
+# 常见的拉丁字母语言，写上后更短的文字也能认出来
+languages = fr es
 # 给这个声音输出加字幕，而不是当前的输出
 listen-to = alsa_output.usb-headset
-# 中英文模型放在别处
-model = /data/models/rikai-0.5b-q4_k_m.gguf
+# 翻译模型放在别处
+model = /data/models/hy-mt3-1.8b-1.25bit.gguf
 ```
 
 ## 遇到问题
@@ -80,5 +77,4 @@ model = /data/models/rikai-0.5b-q4_k_m.gguf
 | “The speech model is missing.” | 运行 `sokuvert setup captions`。 |
 | “The model is missing.” | 运行 `sokuvert setup`。 |
 | 小窗一打开就关掉 | 给快捷键加上 `repeat=false`，或你的桌面里同样作用的选项。 |
-| “This looks like Korean.” | 运行提示里的命令，它会下载其他语言的模型。 |
-| 很短的法语或德语译得很差 | 写明语言：`sokuvert setup fr de`。 |
+| 很短的法语或德语译得很差 | 在设置里写上 `languages = fr de`。 |

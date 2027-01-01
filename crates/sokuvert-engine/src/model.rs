@@ -1,19 +1,19 @@
-//! The network of Qwen3 and Hunyuan: what each word of a text adds to the understanding of the words after it.
+//! The network of Hunyuan: what each word of a text adds to the understanding of the words after it.
 
 use crate::cpu::Level;
 use crate::gguf::{Format, Gguf, Tensor};
 use crate::matrix::{Buffer, Inputs, Kind, Matrix, Plan, Store, read_six, read_six_at};
 use crate::team::Team;
 use crate::{Res, math};
-use memmap2::Mmap;
+use memmap2::{Mmap, UncheckedAdvice};
 use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, PoisonError};
 
 /// Most words that go through the network at once.
 pub const BATCH: usize = 128;
-/// So many of the best words by their rough scores get exact ones. In 5,900 words of four languages, the best one was
-/// never behind place 40.
+/// So many of the best words by their rough scores get exact ones. In 240 texts of four languages, 8,192 of them gave the
+/// same translations.
 const CLOSER: usize = 256;
 /// Room for remembered words grows by this many.
 const CHUNK: usize = 128;
@@ -44,8 +44,6 @@ struct Shape {
     base: f32,
     epsilon: f32,
     limit: usize,
-    /// Hunyuan turns queries and keys by their position before it evens them out. Qwen3 does it the other way round.
-    turn_first: bool,
 }
 
 struct Scratch {
@@ -100,14 +98,11 @@ impl Memory {
 
 impl Model {
     pub fn load(file: Arc<Mmap>, g: &Gguf, threads: usize, level: Level) -> Res<Self> {
-        // Both networks are the same but for one step.
-        let (kind, turn_first) = match g.text("general.architecture")? {
-            b"qwen3" => ("qwen3", false),
-            b"hunyuan-dense" => ("hunyuan-dense", true),
-            _ => return Err("only Qwen3 and Hunyuan models are supported".into()),
-        };
-        let int = |name: &str| g.int(&format!("{kind}.{name}"));
-        let float = |name: &str| g.float(&format!("{kind}.{name}"));
+        if g.text("general.architecture")? != b"hunyuan-dense" {
+            return Err("only models of the kind hunyuan-dense are supported".into());
+        }
+        let int = |name: &str| g.int(&format!("hunyuan-dense.{name}"));
+        let float = |name: &str| g.float(&format!("hunyuan-dense.{name}"));
         let width = int("embedding_length")?;
         let shape = Shape {
             width,
@@ -119,7 +114,6 @@ impl Model {
             base: float("rope.freq_base")?,
             epsilon: float("attention.layer_norm_rms_epsilon")?,
             limit: int("context_length")?,
-            turn_first,
         };
         let s = &shape;
         if s.shared == 0
@@ -230,6 +224,14 @@ impl Model {
         self.shape.limit
     }
 
+    /// Gives the memory for the file back. Most of it was copied and is not needed again, and the system brings back the
+    /// rest by itself. It usually still has it.
+    pub fn forget_file(&self) -> Res<()> {
+        // SAFETY: nothing was changed in this read-only view of a file, so nothing can be lost.
+        unsafe { self.file.unchecked_advise(UncheckedAdvice::DontNeed)? };
+        Ok(())
+    }
+
     pub fn threads(&self) -> usize {
         self.team.size()
     }
@@ -273,13 +275,8 @@ impl Model {
         let scale = 1.0 / (s.head as f32).sqrt();
 
         let place_in_text = |x: &mut [f32], norm: &[f32], turn: &[f32], out: &mut [f32]| {
-            if s.turn_first {
-                math::rotate(level, x, turn);
-            }
+            math::rotate(level, x, turn);
             math::norm(level, x, norm, s.epsilon, out);
-            if !s.turn_first {
-                math::rotate(level, out, turn);
-            }
         };
 
         // SAFETY: between two barriers each part of a buffer is either only read, or used by the one thread that got
