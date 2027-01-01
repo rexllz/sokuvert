@@ -75,6 +75,19 @@ Write the full path, usually `~/.cargo/bin/sokuvert`, if the compositor does not
 In both, Enter copies and Esc closes. In a terminal, use `sokuvert print "some text"`.
 The [guide](docs/guide.md) lists all keys, commands and settings.
 
+### Subtitles
+
+Download the speech model once, 130 MiB, and bind a third key to `sokuvert captions`:
+
+```sh
+sokuvert setup captions
+```
+
+Press the key while a video, a game or a call is playing. A bar at the bottom of the screen shows what is said in the
+other language. sokuvert notices by itself whether somebody speaks Chinese or English. Press the key again to end it.
+
+<p align="center"><img src="docs/captions.png" alt="Two lines of Chinese subtitles in a dark bar" width="640"></p>
+
 ## What to expect
 
 The model is small: it has half a billion parameters. Everyday text, documentation and messages come out
@@ -84,6 +97,9 @@ games or trades. Check anything that matters.
 It knows only Chinese and English. For text in another script the panel says so
 instead of making something up. French or German selections are sent to the
 model and give poor results.
+
+Subtitles follow clear speech well, also with music behind it. They get names wrong, and can miss words when several
+people talk at once or it is loud. The line that is still spoken changes until the sentence is over.
 
 ## How fast it is
 
@@ -99,6 +115,8 @@ Measured on a laptop with a Ryzen 9 9955HX, 12 threads, no graphics card used:
 
 Your numbers depend mostly on how fast the processor can read its memory.
 [How the engine works](docs/engine.md) explains why, and how to measure it yourself.
+
+While subtitles are on, they keep about one processor core busy and need about 600 MB of memory.
 
 ## Help and contributing
 
@@ -116,3 +134,6 @@ by rikai LLC, under the
 It is free for personal use and study, and for people and organizations with a
 yearly revenue of up to US$300,000. Others need a commercial license from rikai.
 This project is not affiliated with rikai.
+
+Subtitles use [X-ASR](https://github.com/Gilgamesh-J/X-ASR), converted by
+[k2-fsa](https://github.com/k2-fsa/sherpa-onnx), under the Apache License 2.0. It is not part of this repository either.

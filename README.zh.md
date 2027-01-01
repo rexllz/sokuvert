@@ -63,11 +63,25 @@ Alt+Shift+T repeat=false { spawn "sokuvert" "type"; }
 
 两种小窗里都可以按回车复制、按 Esc 关闭。在终端里用 `sokuvert print "文字"`。全部按键、命令和设置见[使用指南](docs/guide.zh.md)。
 
+### 实时字幕
+
+先下载一次语音模型（130 MiB），再给 `sokuvert captions` 绑定第三个快捷键：
+
+```sh
+sokuvert setup captions
+```
+
+播放视频、游戏或通话时按一下，屏幕下方就会用另一种语言显示正在说的话。说的是中文还是英文会自动识别。再按一次关闭。
+
+<p align="center"><img src="docs/captions.png" alt="深色字幕条里的两行中文字幕" width="640"></p>
+
 ## 译文质量
 
 模型很小，只有 5 亿参数。日常文字、文档和消息翻得不错，但仍会出错，遇到人名、游戏或行业术语只能猜。重要内容请自己核对。
 
 它只懂中文和英文。选中其他文字（例如日文、俄文）时，小窗会直接说明，不会乱编。法语、德语等拉丁字母的语言仍会交给模型，结果不好。
+
+说话清楚时字幕跟得上，有配乐也可以。人名容易错，几个人同时说话或声音嘈杂时会漏词。还没说完的那一行会一直变，直到这句话结束。
 
 ## 速度
 
@@ -83,6 +97,8 @@ Alt+Shift+T repeat=false { spawn "sokuvert" "type"; }
 
 实际速度主要取决于处理器读内存有多快。原因和自己测量的方法见[引擎说明（英文）](docs/engine.md)。
 
+开着字幕时，大约一直占用一个处理器核心和 600 MB 内存。
+
 ## 帮助和参与
 
 怎么报告问题、怎么检查改动，见 [CONTRIBUTING.md](CONTRIBUTING.md)。安全问题请走 [SECURITY.md](SECURITY.md)。
@@ -92,3 +108,5 @@ Alt+Shift+T repeat=false { spawn "sokuvert" "type"; }
 代码使用 [MIT 许可](LICENSE)。
 
 模型不在这个仓库里，有自己的许可。它是 rikai LLC 的[Rikai Chinese-English Translation 0.5B](https://huggingface.co/rikai-translate/Rikai-Chinese-English-Translation-0.5B)，使用[rikAI Community License](https://huggingface.co/rikai-translate/Rikai-Chinese-English-Translation-0.5B-GGUF/blob/c99633c68181657a7dfc3abb3d88001e5114aacd/LICENSE)：个人使用和学习免费，年收入不超过 30 万美元的个人和组织也免费，其他情况要向 rikai 购买商业许可。本项目与 rikai 没有关联。
+
+字幕使用 [X-ASR](https://github.com/Gilgamesh-J/X-ASR)，由 [k2-fsa](https://github.com/k2-fsa/sherpa-onnx) 转换格式，采用 Apache License 2.0，同样不在这个仓库里。

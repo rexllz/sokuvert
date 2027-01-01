@@ -1,6 +1,6 @@
 # 使用指南
 
-[English](guide.md) · [按键](#按键) · [命令](#命令) · [后台程序](#后台程序) · [设置](#设置) · [遇到问题](#遇到问题)
+[English](guide.md) · [按键](#按键) · [命令](#命令) · [后台程序](#后台程序) · [实时字幕](#实时字幕) · [设置](#设置) · [遇到问题](#遇到问题)
 
 ## 按键
 
@@ -21,14 +21,22 @@
 | --- | --- |
 | `sokuvert` | 翻译选中的文字。中文译成英文，英文译成中文。 |
 | `sokuvert type` | 打开输入框，边打字边翻译，支持输入法。 |
+| `sokuvert captions` | 打开或关闭电脑声音的实时字幕。 |
 | `sokuvert print [文字]` | 在终端输出译文，也可以从标准输入读取。 |
 | `sokuvert setup` | 下载模型。加 `--accept-license` 就不再询问许可。 |
+| `sokuvert setup captions` | 下载字幕用的语音模型，需要 `tar` 和 `bzip2`。 |
 | `sokuvert stop` | 结束后台程序，释放内存。 |
 | `sokuvert serve` | 后台程序本身。只有想看它的报错时才需要手动启动。 |
 
 ## 后台程序
 
 第一次使用时会启动一个程序，把模型留在内存里，约占 360 MB。15 分钟不用就自动退出。如果剪贴板里还是它提供的译文，就只释放模型，等你复制了别的内容再退出。
+
+## 实时字幕
+
+字幕需要 PipeWire 自带的 `pw-record`。它听的是当前的声音输出，静音时也能用，不会用麦克风。点击会穿过字幕条，五秒没人说话就自动消失。
+
+想给别的输出加字幕，就把 `listen-to` 设成它的名字，用 `pactl list short sinks` 可以查到。
 
 ## 设置
 
@@ -49,6 +57,8 @@ keep-minutes = 15
 threads = 6
 # 选中日文、俄文等其他文字时，不显示提示，改为执行这个命令
 other = my-other-translator --from-selection
+# 给这个声音输出加字幕，而不是当前的输出
+listen-to = alsa_output.usb-headset
 # 模型文件放在别处
 model = /data/models/rikai-0.5b-q4_k_m.gguf
 ```
@@ -59,6 +69,7 @@ model = /data/models/rikai-0.5b-q4_k_m.gguf
 | --- | --- |
 | 什么都不出现 | 先运行 `sokuvert stop`，再在终端里运行 `sokuvert serve`，然后按快捷键，它会打印出问题。 |
 | “Select some text first.” | 这个程序没有共享选中的文字。先复制，再运行 `sokuvert type` 粘贴进去。 |
+| “The speech model is missing.” | 运行 `sokuvert setup captions`。 |
 | “The model is missing.” | 运行 `sokuvert setup`。 |
 | 小窗一打开就关掉 | 给快捷键加上 `repeat=false`，或你的桌面里同样作用的选项。 |
 | “This is neither Chinese nor English.” | 模型只懂这两种语言，可以用设置里的 `other` 转给别的程序。 |
