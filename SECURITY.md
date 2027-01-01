@@ -39,7 +39,7 @@ your user can reach. It accepts five orders: translate the selection, open the
 field, start or end subtitles, read the settings again, and stop. No text goes through it.
 
 Setting a shortcut reads the settings of niri or sway, or asks GNOME with `gsettings`, to see which keys are taken. Nothing else
-looks at keys while the panel is closed.
+looks at keys while the panel is closed. On sway, `swaymsg` then loads the changed settings.
 
 It starts `fc-match` to find fonts and `busctl` to ask the desktop for its dark
 or light preference. Subtitles start `pw-record`, which ends with them. The model files are data. A damaged file is rejected, but use

@@ -41,7 +41,7 @@ You need:
 
 - A Wayland desktop, see [which ones are tested](#desktops).
 - An x86-64 processor with AVX2 or newer. Others work, but slowly.
-- 800 MB of free memory while it translates, and 610 MB on disk.
+- 800 MB of free memory while it translates, or 1.1 GB with subtitles, and 610 MB on disk, or 1 GB with subtitles.
 - `libxkbcommon`, `fontconfig`, `curl` and a font for the languages you read, such as Noto Sans, or Noto Sans CJK for
   Chinese, Japanese and Korean.
 
@@ -71,6 +71,8 @@ sokuvert stop
 rm ~/.local/bin/sokuvert        # or: cargo uninstall sokuvert
 rm -r ~/.local/share/sokuvert   # the models and your language
 ```
+
+If you added a line for the shortcuts to the settings of niri or sway, remove that too.
 
 ## Use it
 
@@ -169,6 +171,8 @@ Two things are hard to tell apart:
 Subtitles follow clear speech well, also with music behind it. They get names wrong, and can miss words when several
 people talk at once or it is loud. The line that is still spoken changes until the sentence is over. When the language
 changes, the subtitles usually follow within two to four seconds. Songs and short calls can be missed then.
+Every sentence is translated by itself, so words that only make sense in a game or a trade can come out wrong. The bar covers
+subtitles that a video shows at the same place.
 
 ## How fast it is
 
@@ -191,7 +195,8 @@ takes about 0.05 s of that, and translating a sentence about 0.1 s.
 [How the engine works](docs/engine.md) explains why.
 
 The background program needs about 470 MB of memory, and up to 800 MB during a long text. It ends after 15 minutes without
-use, or only frees the model if the icon is on. While subtitles are on, it keeps one to two processor cores busy and needs about 930 MB.
+use, or only frees the model if the icon is on. While subtitles are on, it keeps about two processor cores busy while somebody
+speaks, and needs up to 1.1 GB.
 
 ## Help and contributing
 

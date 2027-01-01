@@ -88,7 +88,7 @@
 
 ## 设置
 
-设置都是可选的。`sokuvert set 名称 值` 立即生效，只有 `listen-to` 要等下次打开字幕。也可以写进 `~/.config/sokuvert/config`，它优先于命令，下次打开小窗时生效。
+设置都是可选的。`sokuvert set 名称 值` 立即生效，只有 `listen-to` 要等下次打开字幕。除了快捷键和图标，也可以写进 `~/.config/sokuvert/config`，它优先于命令，下次打开小窗时生效。
 
 ```ini
 # dark 深色，light 浅色，auto 跟随桌面

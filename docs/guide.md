@@ -109,7 +109,7 @@ To write subtitles for another output, set `listen-to` to its name, as `pactl li
 ## Settings
 
 All settings are optional. `sokuvert set NAME VALUE` changes one at once, except `listen-to`, which counts from the next start
-of the subtitles. You can also write them into `~/.config/sokuvert/config`, which counts more than the command. A change
+of the subtitles. You can also write them into `~/.config/sokuvert/config`, except the shortcuts and the icon. That file counts more than the command. A change
 there counts from the next time the panel opens.
 
 ```ini

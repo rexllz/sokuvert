@@ -7,11 +7,6 @@
 *.log
 *.pem
 *.key
-/.agents/
-/.claude/
-/.codex/
-/.grok/
-/.opencode/
 
 # Local clipboard and compositor captures
 /captures/

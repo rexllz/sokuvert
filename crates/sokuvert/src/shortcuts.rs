@@ -94,6 +94,9 @@ fn desktop() -> Desktop {
         () if is("niri") => Desktop::Files(Files::Niri),
         () if is("sway") => Desktop::Files(Files::Sway),
         () if is("gnome") => Desktop::Gnome,
+        // Started by hand from a text console, they do not always say their name.
+        () if names.is_empty() && env::var_os("NIRI_SOCKET").is_some() => Desktop::Files(Files::Niri),
+        () if names.is_empty() && env::var_os("SWAYSOCK").is_some() => Desktop::Files(Files::Sway),
         () => Desktop::Other,
     }
 }
