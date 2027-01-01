@@ -26,10 +26,10 @@ a:hover { text-decoration: underline }
 .skip:not(:focus) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
 .brand { display: flex; align-items: center; gap: 12px; font-size: 22px; font-weight: 700 }
 h1, h2, h3, p, pre, figure, dl, dd { margin: 0 }
-h1, h2 { line-height: 1.2; letter-spacing: -.02em; text-wrap: balance }
+h1, h2 { line-height: 1.25; letter-spacing: -.01em; text-wrap: balance }
 :lang(zh) :is(h1, h2) { letter-spacing: 0; line-height: 1.35; word-break: keep-all }
-h1 { font-size: clamp(36px, 6.4vw, 62px) }
-h2 { font-size: clamp(25px, 3.4vw, 34px) }
+h1 { font-size: clamp(30px, 4.6vw, 44px) }
+h2 { font-size: clamp(23px, 3vw, 29px) }
 h3 { font-size: 19px }
 mark { color: inherit; background: var(--mark); padding: 0 .12em; margin-left: -.12em; box-decoration-break: clone; -webkit-box-decoration-break: clone }
 p { max-width: 64ch; text-wrap: pretty }
@@ -38,9 +38,10 @@ code, kbd { font-family: "Noto Sans Mono", ui-monospace, monospace; font-size: .
 kbd { padding: .1em .5em; background: #fffdf8; border: 1px solid #b9b3a5; border-bottom-width: 3px; border-radius: 6px; white-space: nowrap }
 img { display: block; max-width: 100%; height: auto }
 .hero { padding: 44px 0 52px }
-.hero p { margin-top: 22px; font-size: 20px }
+.hero p { margin-top: 18px; font-size: 19px }
+.hero .slogan { margin-top: 14px; font-size: 24px }
 .actions { margin-top: 28px; font-weight: 600 }
-.button { color: #fff; background: var(--blue); padding: 11px 20px; border-radius: 8px; text-decoration: none }
+.button { color: #fff; background: var(--blue); padding: 11px 20px; border-radius: 3px; text-decoration: none }
 .button:hover { background: var(--ink); text-decoration: none }
 .demo { border-block: 1px solid var(--line); padding: 14px 0 18px }
 .demo img { margin-inline: auto }
@@ -60,7 +61,7 @@ section > p { margin-top: 14px }
 .two { display: grid; grid-template-columns: 1fr 1.35fr; gap: 20px 44px; align-items: center }
 .two p { margin-top: 12px }
 .two + .two { margin-top: 44px }
-pre { margin-top: 22px; padding: 20px 22px; color: #e8e8ea; background: var(--panel); border-radius: 10px; overflow-x: auto; line-height: 1.8 }
+pre { margin-top: 22px; padding: 20px 22px; color: #e8e8ea; background: var(--panel); overflow-x: auto; line-height: 1.8 }
 ul { margin: 18px 0 0; padding-left: 1.2em; max-width: 68ch }
 li + li { margin-top: 10px }
 footer { padding: 28px 0 40px; font-size: 15px }
@@ -71,6 +72,7 @@ footer span { margin-right: auto }
   nav { gap: 8px 18px; font-size: 15px }
   .hero { padding: 26px 0 36px }
   .hero p { font-size: 18px }
+  .hero .slogan { font-size: 21px }
   section { padding: 42px 0 }
   .times { grid-template-columns: 1fr 1fr }
   .two, .pair { grid-template-columns: 1fr }
@@ -80,17 +82,16 @@ footer span { margin-right: auto }
   footer span { flex-basis: 100% }
 }
 
-/* The reasons under the title, and what each of them means further down. */
-.facts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; margin: 0 0 52px; background: var(--line); border: 1px solid var(--line); border-radius: 14px; overflow: hidden }
-.facts a { display: flex; flex-direction: column; padding: 20px 20px 22px; color: inherit; background: #fbf9f4; text-decoration: none }
-.facts a:hover { background: var(--mark) }
-.facts b { color: var(--blue); font-size: 15px }
-.facts strong { margin: 4px 0 6px; font-size: 25px; line-height: 1.2; letter-spacing: -.01em }
-.facts span { color: var(--soft); font-size: 15px; line-height: 1.5 }
-.cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px 32px; margin-top: 32px }
-.cards.four { grid-template-columns: repeat(2, 1fr) }
-.cards h3 { padding-top: 12px; border-top: 3px solid var(--ink) }
-.cards p { margin-top: 6px; color: var(--soft); font-size: 16px }
+/* The facts in short, each a link to its section. */
+.facts { margin: 0; padding: 40px 0; border-bottom: 1px solid var(--line) }
+.facts a { display: grid; grid-template-columns: 6.5em 9.5em minmax(0, 1fr); gap: 2px 20px; align-items: baseline; padding: 9px 0; color: inherit; text-decoration: none }
+.facts a:hover strong { text-decoration: underline; text-underline-offset: 4px }
+.facts b { color: var(--soft); font-weight: 400 }
+.facts strong { justify-self: start; padding: 0 .3em; background: var(--mark); white-space: nowrap }
+.cards { margin-top: 26px }
+.cards > div { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: 4px 32px; padding: 13px 0; border-top: 1px solid var(--line) }
+.cards h3 { font-size: 17px; line-height: 1.6 }
+.cards p { color: var(--soft) }
 .out { display: grid; gap: 14px; margin-top: 30px }
 .out div { display: grid; grid-template-columns: 5.5em 1fr 1fr; gap: 6px 22px; align-items: start; padding-bottom: 14px; border-bottom: 1px solid var(--line) }
 .out i { color: var(--soft); font-style: normal; font-size: 15px; padding-top: 3px }
@@ -106,13 +107,11 @@ pre .dim { color: #9d9a92 }
 pre .hot { color: #a9c7f7 }
 section > .two:first-of-type { margin-top: 34px }
 
-@media (max-width: 960px) { .facts { grid-template-columns: 1fr 1fr } }
 @media (max-width: 700px) {
-  .cards, .cards.four { grid-template-columns: 1fr }
-  .facts { margin-bottom: 36px }
-  .facts a { padding: 16px }
-  .facts strong { font-size: 23px }
-  .cards { gap: 22px }
+  .facts { padding: 28px 0 }
+  .facts a { grid-template-columns: 5.5em minmax(0, 1fr) }
+  .facts span { grid-column: 2 }
+  .cards > div { grid-template-columns: minmax(0, 1fr) }
   .out div { grid-template-columns: 1fr }
   .wall { gap: 7px }
   .wall li { padding: 5px 9px 6px; font-size: 14px }

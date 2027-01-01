@@ -7,11 +7,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f4f1ea">
   <meta name="description" content="Linux 上快速的离线翻译工具。在任何程序里选中文字，译文就出现在鼠标旁边，还能显示实时字幕。">
-  <title>sokuvert · 选中文字，立刻看到译文</title>
+  <title>sokuvert · Linux 离线翻译和实时字幕</title>
   <link rel="canonical" href="https://rexllz.github.io/sokuvert/zh.html">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://rexllz.github.io/sokuvert/zh.html">
-  <meta property="og:title" content="sokuvert · 选中文字，立刻看到译文">
+  <meta property="og:title" content="sokuvert · Linux 离线翻译和实时字幕">
   <meta property="og:description" content="Linux 上快速的离线翻译工具。在任何程序里选中文字，译文就出现在鼠标旁边，还能显示实时字幕。">
   <meta property="og:image" content="https://rexllz.github.io/sokuvert/preview.png">
   <meta property="og:image:width" content="1280">
@@ -39,20 +39,10 @@
 </header>
 <main id="main">
   <div class="hero">
-    <h1><mark>选中文字，</mark><br>立刻看到译文。</h1>
-    <p>Linux 上的离线翻译工具。在任何程序里选中文字，译文就出现在鼠标旁边。不用显卡，不用注册，一条命令就准备好。</p>
+    <h1>Linux 离线翻译和实时字幕</h1>
+    <p class="slogan"><mark>选中文字，</mark>立刻看到译文。</p>
+    <p>在任何程序里选中文字，译文就出现在鼠标旁边。不用显卡，不用注册，一条命令就准备好。</p>
     <div class="actions"><a class="button" href="#install">安装</a><a href="https://github.com/rexllz/sokuvert/blob/main/docs/guide.zh.md">使用指南</a></div>
-  </div>
-
-  <div class="facts">
-    <a href="#speed"><b>快</b><strong>0.11 秒</strong><span>译完一句话，只用处理器，不用显卡</span></a>
-    <a href="#offline"><b>离线</b><strong>0 上传</strong><span>文字、声音和译文都不离开你的电脑</span></a>
-    <a href="#quality"><b>准确</b><strong>腾讯 Hy‑MT3</strong><span>2026 年的专用翻译模型，18 亿参数，只为翻译训练</span></a>
-    <a href="#languages"><b>超多语言</b><strong>60 多种</strong><span>都能读懂，自动识别，能译成其中 14 种</span></a>
-    <a href="#subtitles"><b>实时字幕</b><strong>4 种语音</strong><span>听懂中、英、日、韩语，边说边译成你的语言</span></a>
-    <a href="#ready"><b>拿来就用</b><strong>1 条命令</strong><span>下载模型，认出你的语言，不用写配置</span></a>
-    <a href="#keys"><b>快捷键自己定</b><strong>不抢按键</strong><span>用哪个键你来选，被占用会告诉你</span></a>
-    <a href="#ready"><b>小巧</b><strong>3.2 MB</strong><span>程序的下载大小，模型另外 573 MiB；待命时约占 7 MB 内存</span></a>
   </div>
 
   <figure class="demo">
@@ -60,36 +50,8 @@
     <figcaption>实际速度：画面由程序画出，并按实测的时间播放。处理器是 Ryzen 9 9955HX，没有使用显卡。</figcaption>
   </figure>
 
-  <section id="speed">
-    <h2>快：手还没离开键盘，译文已经到了</h2>
-    <p>短文字在按下快捷键 17 毫秒后就出现第一批译文。全部译完需要：</p>
-    <dl class="times">
-      <div><dt>一个词</dt><dd>16 毫秒</dd></div>
-      <div><dt>一句，13 个词</dt><dd>0.11 秒</dd></div>
-      <div><dt>一段，71 个词</dt><dd>0.67 秒</dd></div>
-      <div><dt>一页，290 个词</dt><dd>0.93 秒</dd></div>
-    </dl>
-    <div class="cards four">
-      <div><h3>专为一个模型写的引擎</h3><p>用 Rust 从头写成，不带通用框架。针对 AVX-512、AVX-VNNI 和 AVX2 各有一套计算代码，自动选最快的。</p></div>
-      <div><h3>打字时只算改动的部分</h3><p>没变的文字不重新读，还会参考上一次的译文来猜后面的词，猜错就丢掉，不影响结果。</p></div>
-      <div><h3>长文分成八段同时翻译</h3><p>2300 个词约 4 秒译完，第一批译文仍然马上出现。</p></div>
-      <div><h3>没启动也几乎不用等</h3><p>后台程序还没运行时，第一次翻译 0.13 秒就出字，所以不必开机常驻。</p></div>
-    </div>
-    <p class="soft">在一台 Ryzen 9 9955HX 笔记本上测得，英语译成中文。<a href="https://github.com/rexllz/sokuvert/blob/main/README.zh.md#速度">较旧的处理器</a>会慢一些，用 <code>sokuvert bench</code> 可以测你的电脑。</p>
-  </section>
-
-  <section id="offline">
-    <h2>离线：你选中了什么，只有你知道</h2>
-    <p>合同、邮件、聊天记录都可以放心选中。断网、坐飞机、在内网里，也照样能用。</p>
-    <div class="cards">
-      <div><h3>程序里没有联网代码</h3><p>只有 <code>sokuvert setup</code> 会调用 curl 下载模型，并用 SHA-256 核对文件。</p></div>
-      <div><h3>没有账号，没有统计</h3><p>不用注册，没有次数限制，原文和译文也不写进硬盘或日志。</p></div>
-      <div><h3>不该看的不看</h3><p>密码管理器标记为机密的内容不读取。字幕只听电脑播放的声音，不用麦克风。</p></div>
-    </div>
-  </section>
-
   <section id="quality">
-    <h2>准确：技术文档、邮件、合同都读得通</h2>
+    <h2>实际译文：文档、邮件、合同、新闻和聊天</h2>
     <p>翻译模型是腾讯专门为翻译训练的 Hy-MT3。下面都是 sokuvert 的实际输出，一个字没改：</p>
     <div class="out">
       <div><i>技术文档</i><span lang="en">Back up the database before you upgrade. The migration cannot be undone.</span><b>升级前请备份数据库。迁移无法撤销。</b></div>
@@ -101,8 +63,47 @@
     <p class="soft">我们还用 840 个公开测试句试了 210 个翻译方向：没有一句空着或中途断掉，只有 2 句法语几乎原样返回。人名、俚语、习语以及游戏和行业术语仍然容易错，重要的内容请核对。本项目与腾讯没有关联。</p>
   </section>
 
+  <div class="facts">
+    <a href="#speed"><b>速度</b><strong>0.11 秒</strong><span>译完一句话，只用处理器，不用显卡</span></a>
+    <a href="#offline"><b>联网</b><strong>0 上传</strong><span>文字、声音和译文都不离开你的电脑</span></a>
+    <a href="#quality"><b>模型</b><strong>腾讯 Hy‑MT3</strong><span>2026 年的专用翻译模型，18 亿参数，只为翻译训练</span></a>
+    <a href="#languages"><b>语言</b><strong>60 多种</strong><span>都能读懂，自动识别，能译成其中 14 种</span></a>
+    <a href="#subtitles"><b>字幕</b><strong>4 种语音</strong><span>听懂中、英、日、韩语，边说边译成你的语言</span></a>
+    <a href="#ready"><b>准备</b><strong>1 条命令</strong><span>下载模型，认出你的语言，不用写配置</span></a>
+    <a href="#keys"><b>快捷键</b><strong>不抢按键</strong><span>用哪个键你来选，被占用会告诉你</span></a>
+    <a href="#ready"><b>大小</b><strong>3.2 MB</strong><span>程序的下载大小，模型另外 573 MiB；待命时约占 7 MB 内存</span></a>
+  </div>
+
+  <section id="speed">
+    <h2>一句话 0.11 秒译完</h2>
+    <p>短文字在按下快捷键 17 毫秒后就出现第一批译文。全部译完需要：</p>
+    <dl class="times">
+      <div><dt>一个词</dt><dd>16 毫秒</dd></div>
+      <div><dt>一句，13 个词</dt><dd>0.11 秒</dd></div>
+      <div><dt>一段，71 个词</dt><dd>0.67 秒</dd></div>
+      <div><dt>一页，290 个词</dt><dd>0.93 秒</dd></div>
+    </dl>
+    <div class="cards">
+      <div><h3>专为一个模型写的引擎</h3><p>用 Rust 从头写成，不带通用框架。针对 AVX-512、AVX-VNNI 和 AVX2 各有一套计算代码，自动选最快的。</p></div>
+      <div><h3>打字时只算改动的部分</h3><p>没变的文字不重新读，还会参考上一次的译文来猜后面的词，猜错就丢掉，不影响结果。</p></div>
+      <div><h3>长文分成八段同时翻译</h3><p>2300 个词约 4 秒译完，第一批译文仍然马上出现。</p></div>
+      <div><h3>没启动也几乎不用等</h3><p>后台程序还没运行时，第一次翻译 0.13 秒就出字，所以不必开机常驻。</p></div>
+    </div>
+    <p class="soft">在一台 Ryzen 9 9955HX 笔记本上测得，英语译成中文。<a href="https://github.com/rexllz/sokuvert/blob/main/README.zh.md#速度">较旧的处理器</a>会慢一些，用 <code>sokuvert bench</code> 可以测你的电脑。</p>
+  </section>
+
+  <section id="offline">
+    <h2>翻译全在本机完成</h2>
+    <p>合同、邮件、聊天记录都可以放心选中。断网、坐飞机、在内网里，也照样能用。</p>
+    <div class="cards">
+      <div><h3>程序里没有联网代码</h3><p>只有 <code>sokuvert setup</code> 会调用 curl 下载模型，并用 SHA-256 核对文件。</p></div>
+      <div><h3>没有账号，没有统计</h3><p>不用注册，没有次数限制，原文和译文也不写进硬盘或日志。</p></div>
+      <div><h3>不读机密内容，不用麦克风</h3><p>密码管理器标记为机密的内容不读取。字幕只听电脑播放的声音，不用麦克风。</p></div>
+    </div>
+  </section>
+
   <section id="languages">
-    <h2>超多语言：60 多种都能读懂，不用先选是哪一种</h2>
+    <h2>能读 60 多种语言，不用先选是哪一种</h2>
     <p>只需要选一次你的语言。别的语言都译成中文，中文译成英语。下面 19 种语言问的是同一件事，不用告诉它是哪一种，译出来都是这句，只是有的写成“火车站”：</p>
     <div class="result">最近的车站在哪里？</div>
     <ul class="wall">
@@ -131,7 +132,7 @@
   </section>
 
   <section id="ready">
-    <h2>拿来就用：一条命令，全部准备好</h2>
+    <h2>一条命令准备好</h2>
     <pre><code>$ sokuvert setup
 <span class="dim">Ready. Everything is translated into Chinese, and Chinese into English.</span>
 $ sokuvert print "Où est la gare la plus proche ?"
@@ -147,7 +148,7 @@ $ sokuvert set icon on
   </section>
 
   <section id="keys">
-    <h2>快捷键你来定，也可以完全不用</h2>
+    <h2>快捷键自己定，也可以不用</h2>
     <div class="two">
       <div><h3>选自己顺手的键</h3><p>sokuvert 不会自己占用任何按键。桌面已经用了的键，它会指出在哪个文件第几行，并且什么都不改。GNOME 上一条命令就生效；niri 和 sway 第一次要在桌面配置里加一行，命令会告诉你加什么；KDE 在系统设置里添加。</p></div>
       <pre><code>$ sokuvert set shortcut Alt+T
@@ -164,7 +165,7 @@ $ sokuvert set shortcut Alt+Q
   </section>
 
   <section id="subtitles">
-    <h2>实时字幕：电脑在放什么，就译什么</h2>
+    <h2>给电脑播放的声音配实时字幕</h2>
     <p>视频、游戏、通话都行，不管来自哪个程序。字幕每半秒更新一次，人还在说，译文就已经出来了。同样离线。</p>
     <figure class="wide"><img src="captions.png" width="1010" height="190" alt="深色字幕条里的两行中文字幕"><figcaption>片段来自 1940 年的电影《女友礼拜五》。</figcaption></figure>
     <div class="cards">
@@ -178,7 +179,7 @@ $ sokuvert set shortcut-captions Alt+Y</code></pre>
   </section>
 
   <section id="typing">
-    <h2>打字翻译：写中文，直接出英文</h2>
+    <h2>打字翻译：写中文，得到英文</h2>
     <div class="two">
       <div><h3>边打字边翻译</h3><p>第二个快捷键打开输入框，支持输入法，按回车就复制译文。想写日语，运行 <code>sokuvert language zh ja</code>。</p></div>
       <img src="typing.png" width="1336" height="323" alt="输入框里是一句中文，下面是英文译文">
@@ -186,20 +187,20 @@ $ sokuvert set shortcut-captions Alt+Y</code></pre>
   </section>
 
   <section id="details">
-    <h2>这些细节，用起来才知道</h2>
+    <h2>其他功能</h2>
     <div class="cards">
       <div><h3>没译完也能先复制</h3><p>提前点一下，译完的那一刻自动进剪贴板。</p></div>
       <div><h3>断行会先接好</h3><p>终端和邮件里被折成几行的句子，接起来再翻译，列表和段落保持原样。</p></div>
       <div><h3>想关就关</h3><p>点别处、按 Esc 或再按一次快捷键都行。长译文可以用滚轮翻。</p></div>
-      <div><h3>图标懂得回避</h3><p>不打扰双击和三击。选中自己的语言、网址、路径或代码里的名字时不出现。</p></div>
+      <div><h3>图标什么时候不出现</h3><p>不打扰双击和三击。选中自己的语言、网址、路径或代码里的名字时不出现。</p></div>
       <div><h3>字幕不挡操作</h3><p>鼠标可以穿过字幕条，照常点到下面的窗口。</p></div>
       <div><h3>内存用完就还</h3><p>15 分钟不用，自动释放模型。开着图标待命时，只占约 7 MB。</p></div>
       <div><h3>终端里也能用</h3><p><code>cat notes.txt | sokuvert print</code> 直接翻译文件，<code>--to fr</code> 临时换一种语言。</p></div>
       <div><h3>设置一条命令就改</h3><p>字号、颜色、停留时间、字幕规则都能用 <code>sokuvert set</code> 改，写 <code>default</code> 就恢复。</p></div>
-      <div><h3>有问题自己会说</h3><p><code>sokuvert status</code> 列出装好了什么、桌面支持什么，以及下一步该运行哪条命令。</p></div>
+      <div><h3>哪里没装好，查一下就知道</h3><p><code>sokuvert status</code> 列出装好了什么、桌面支持什么，以及下一步该运行哪条命令。</p></div>
       <div><h3>每次改动都实际装一遍</h3><p>在 Ubuntu 24.04 和 26.04 的 GNOME、KDE、sway 上自动安装、翻译、复制，通过了才算完成。</p></div>
       <div><h3>卸载也简单</h3><p>不改任何系统文件，README 里的几条命令就能删干净。</p></div>
-      <div><h3>开源，随便用</h3><p>全部代码采用 MIT 许可，可以自由使用和修改。翻译模型采用 Apache 2.0 许可。</p></div>
+      <div><h3>开源</h3><p>全部代码采用 MIT 许可，可以自由使用和修改。翻译模型采用 Apache 2.0 许可。</p></div>
     </div>
   </section>
 
