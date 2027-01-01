@@ -14,6 +14,7 @@ use std::time::Duration;
 
 /// New sound is looked at this often.
 const STEP: usize = RATE * 2 / 5;
+const SAMPLE: usize = size_of::<f32>();
 /// Nothing arrives while no program plays anything. After this long it counts as silence, which ends a sentence.
 const NO_SOUND: Duration = Duration::from_millis(500);
 /// More threads make it only a little faster, and a game needs them too.
@@ -89,7 +90,7 @@ impl Recorder {
     fn start(output: Option<&str>) -> Res<Self> {
         let mut command = Command::new("pw-record");
         command
-            .args(["--raw", "--format=s16", "--channels=1", "--latency=100ms"])
+            .args(["--raw", "--format=f32", "--channels=1", "--latency=100ms"])
             .arg(format!("--rate={RATE}"))
             .args(["--properties", "{ stream.capture.sink = true, node.name = sokuvert }"])
             .args(output.map(|o| format!("--target={o}")))
@@ -149,15 +150,15 @@ fn listen(model: &Path, output: Option<&str>, shared: &Shared) -> Res<()> {
     while !shared.stop.load(SeqCst) {
         let silent = !recorder.read(&mut bytes)?;
         if silent {
-            bytes.resize(bytes.len() + STEP * 2, 0);
+            bytes.resize((bytes.len() / SAMPLE + STEP) * SAMPLE, 0);
         }
-        if bytes.len() < STEP * 2 {
+        if bytes.len() < STEP * SAMPLE {
             continue;
         }
-        let whole = bytes.len() / 2 * 2;
+        let whole = bytes.len() / SAMPLE * SAMPLE;
         let sound: Vec<f32> = bytes[..whole]
-            .chunks_exact(2)
-            .map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0)
+            .chunks_exact(SAMPLE)
+            .map(|b| f32::from_ne_bytes([b[0], b[1], b[2], b[3]]))
             .collect();
         bytes.drain(..whole);
         let heard = speech.go_on(&sound, |s| recognizer.hear(s))?;

@@ -19,11 +19,12 @@ const CONTEXT: usize = RATE * 3 / 2;
 const SHIFT: usize = RATE / 5;
 /// Length of the pieces whose loudness is compared.
 const FRAME: usize = RATE / 100;
-/// Loudness below this is silence: less than the lowest bit of 16.
-const SILENT: f32 = 1e-9;
-/// Speech that is quieter than the second number is made louder, because the model was trained with clear sound.
+/// Sound whose loudest sample is below the second number is made louder, because the model was trained with clear sound.
+/// The output may be turned down to a tenth, which makes the sound a thousand times smaller.
 const CLEAR: f32 = 0.1;
-const MOST_GAIN: f32 = 30.0;
+const MOST_GAIN: f32 = 2000.0;
+/// Loudness below this is silence, even after that.
+const SILENT: f32 = 1e-13;
 
 /// What is new since the last time.
 #[derive(Debug, Default, PartialEq)]

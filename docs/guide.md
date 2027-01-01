@@ -36,8 +36,8 @@ translation from it, it only frees the model and ends once you copy something el
 
 ## Subtitles
 
-Subtitles need `pw-record`, which is part of PipeWire. They follow the usual sound output, also while it is muted, and
-do not use the microphone. Clicks go through the bar. It disappears after five seconds without speech.
+Subtitles need `pw-record`, which is part of PipeWire. They follow the usual sound output and do not use
+the microphone. Turn the volume down if you like, but a muted output may have nothing to listen to. Clicks go through the bar. It disappears after five seconds without speech.
 
 To write subtitles for another output, set `listen-to` to its name, as `pactl list short sinks` shows it.
 
