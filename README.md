@@ -9,6 +9,7 @@
 
 <p align="center">
   <a href="README.zh.md">简体中文</a> ·
+  <a href="https://rexllz.github.io/sokuvert/">Project page</a> ·
   <a href="#install">Install</a> ·
   <a href="#use-it">Use it</a> ·
   <a href="docs/guide.md">Guide</a> ·

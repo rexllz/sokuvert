@@ -2,6 +2,7 @@
 
 <p align="center">
   <a href="README.md">English</a> ·
+  <a href="https://rexllz.github.io/sokuvert/zh.html">介绍页</a> ·
   <a href="#安装">安装</a> ·
   <a href="#使用">使用</a> ·
   <a href="docs/guide.zh.md">使用指南</a> ·
