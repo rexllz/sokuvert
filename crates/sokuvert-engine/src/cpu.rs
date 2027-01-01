@@ -34,22 +34,6 @@ impl Level {
         all
     }
 
-    /// Whether one instruction can look up sixteen of 32 numbers.
-    pub fn looks_up_groups(self) -> bool {
-        #[cfg(target_arch = "x86_64")]
-        return self == Self::Avx512;
-        #[cfg(not(target_arch = "x86_64"))]
-        false
-    }
-
-    /// Whether only single bytes can be looked up.
-    pub fn looks_up_bytes(self) -> bool {
-        #[cfg(target_arch = "x86_64")]
-        return self == Self::Avx2;
-        #[cfg(not(target_arch = "x86_64"))]
-        false
-    }
-
     pub fn best() -> Self {
         Self::available()[0]
     }

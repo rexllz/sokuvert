@@ -4,8 +4,8 @@
 //! same columns of all sixteen and no sums across a register are needed. The weights themselves stay exactly as they
 //! are in the file: 4, 6 or 8 bits, with the same scales.
 //!
-//! Of ternary weights, each group of four has only 32 forms. AVX-512 looks up the four weights of sixteen rows at once and
-//! multiplies. Other processors cannot, so they prepare all 32 sums for every four inputs and look up those.
+//! Ternary weights come in groups of four, which have only 32 forms. So the weights of a group are looked up with a
+//! number of 5 bits, and then multiplied like all others.
 
 use crate::cpu::{Level, at_level};
 use crate::gguf::{BLOCK, Format, Tensor};
@@ -95,14 +95,12 @@ pub struct Inputs {
     scales: Buffer<f32>,
     sums16: Buffer<i32>,
     sums32: Buffer<i32>,
-    /// The four inputs of each group side by side, or on processors without AVX-512 the sums of all forms. Empty if there is
-    /// no ternary matrix.
+    /// The four inputs of each ternary group side by side. Empty if there is no ternary matrix.
     groups: Buffer<i8>,
-    forms: Buffer<i16>,
 }
 
 /// The signs of the four weights in each form, as in the file: which one is zero, then two signs, then one for all.
-const fn signs() -> [[i16; FORMS]; 4] {
+const fn signs() -> [[i32; FORMS]; 4] {
     let mut all = [[0; FORMS]; 4];
     let mut form = 0;
     while form < FORMS {
@@ -110,7 +108,7 @@ const fn signs() -> [[i16; FORMS]; 4] {
         while k < 4 {
             if k != zero {
                 let minus = form >> 4 & 1 ^ if seen == 0 { 0 } else { form >> (seen - 1) & 1 };
-                all[k][form] = 1 - 2 * minus as i16;
+                all[k][form] = 1 - 2 * minus as i32;
                 seen += 1;
             }
             k += 1;
@@ -119,10 +117,10 @@ const fn signs() -> [[i16; FORMS]; 4] {
     }
     all
 }
-const SIGNS: [[i16; FORMS]; 4] = signs();
+const SIGNS: [[i32; FORMS]; 4] = signs();
 
 impl Inputs {
-    pub fn new(level: Level, count: usize, columns: usize, ternary: bool) -> Self {
+    pub fn new(count: usize, columns: usize, ternary: bool) -> Self {
         assert!(columns.is_multiple_of(BLOCK));
         let n = count * columns;
         Self {
@@ -131,12 +129,7 @@ impl Inputs {
             scales: Buffer::new(n / 32),
             sums16: Buffer::new(n / 16),
             sums32: Buffer::new(n / 32),
-            groups: Buffer::new(if ternary && level.looks_up_groups() { n } else { 0 }),
-            forms: Buffer::new(if ternary && !level.looks_up_groups() {
-                n / 4 * FORMS
-            } else {
-                0
-            }),
+            groups: Buffer::new(if ternary { n } else { 0 }),
         }
     }
 
@@ -184,24 +177,17 @@ impl Inputs {
         if kind != Kind::Groups {
             return;
         }
-        let size = self.columns / 4 * FORMS;
-        if level.looks_up_groups() {
-            // SAFETY: as above.
-            let groups = unsafe { self.groups.part(i * self.columns, self.columns) };
-            at_level!(level, {
-                for (values, groups) in values.chunks_exact(64).zip(groups.chunks_exact_mut(64)) {
-                    for (g, four) in groups.chunks_exact_mut(4).enumerate() {
-                        for (k, q) in four.iter_mut().enumerate() {
-                            *q = values[g + k * 16];
-                        }
+        // SAFETY: as above.
+        let groups = unsafe { self.groups.part(i * self.columns, self.columns) };
+        at_level!(level, {
+            for (values, groups) in values.chunks_exact(64).zip(groups.chunks_exact_mut(64)) {
+                for (g, four) in groups.chunks_exact_mut(4).enumerate() {
+                    for (k, q) in four.iter_mut().enumerate() {
+                        *q = values[g + k * 16];
                     }
                 }
-            });
-        } else {
-            // SAFETY: as above.
-            let forms = unsafe { self.forms.part(i * size, size) };
-            at_level!(level, prepare(values, forms, level));
-        }
+            }
+        });
     }
 }
 
@@ -441,14 +427,10 @@ unsafe fn ternary(level: Level, weights: &[u8], x: &Part, n: usize, sums: &mut [
         // SAFETY: as above.
         #[cfg(target_arch = "x86_64")]
         Level::Avx2 => unsafe {
-            for (i, sums) in sums.iter_mut().enumerate().take(n) {
-                x86::ternary_medium(weights, x, i, sums);
-            }
+            x86::ternary_medium(weights, x, n, sums);
         },
         Level::Portable => {
-            for (i, sums) in sums.iter_mut().enumerate().take(n) {
-                ternary_plain(weights, x, i, sums);
-            }
+            ternary_plain(weights, x, n, sums);
         }
     }
 }
@@ -501,32 +483,42 @@ unsafe fn binary(level: Level, width: Width, weights: &[u8], x: &Part, n: usize,
     }
 }
 
-/// The closest ternary numbers in the format of the file: in each group the smallest weight becomes zero.
+/// The closest ternary numbers in the format of the file: in each group the smallest weight becomes zero. Without any
+/// branches, so that sixteen groups are done at once.
 #[inline(always)]
 fn roughen(numbers: &[f32; BLOCK]) -> [u8; 42] {
     let mut out = [0; 42];
     let mut total = 0.0;
-    for g in 0..GROUPS {
-        let four = [0, 16, 32, 48].map(|k| numbers[g / 16 * 64 + g % 16 + k]);
-        let mut zero = 0;
-        for k in 1..4 {
-            if four[k].abs() < four[zero].abs() {
-                zero = k;
-            }
+    for (chunk, numbers) in numbers.chunks_exact(64).enumerate() {
+        let (mut forms, mut sizes) = ([0i32; 16], [0f32; 16]);
+        for g in 0..16 {
+            let four = [0, 16, 32, 48].map(|k| numbers[g + k]);
+            let size = four.map(f32::abs);
+            let least = size[0].min(size[1]).min(size[2].min(size[3]));
+            let (a, b, c) = (size[0] == least, size[1] == least, size[2] == least);
+            let minus = four.map(|w| i32::from(w < 0.0));
+            // The first sign counts for all, the other two say where it does not hold.
+            let first = if a { minus[1] } else { minus[0] };
+            let second = if a | b { minus[2] } else { minus[1] };
+            let third = if a | b | c { minus[3] } else { minus[2] };
+            let zero = if a {
+                0
+            } else if b {
+                1
+            } else if c {
+                2
+            } else {
+                3
+            };
+            forms[g] = first << 4 | zero << 2 | (third ^ first) << 1 | (second ^ first);
+            sizes[g] = size[0] + size[1] + size[2] + size[3] - least;
         }
-        let (mut minus, mut seen) = (0u8, 0);
-        for (k, w) in four.iter().enumerate() {
-            if k != zero {
-                minus |= u8::from(*w < 0.0) << seen;
-                seen += 1;
-                total += w.abs();
-            }
+        total += sizes.iter().sum::<f32>();
+        for (g, form) in forms.into_iter().enumerate() {
+            let g = chunk * 16 + g;
+            out[g / 2] |= (form as u8 & 15) << (g % 2 * 4);
+            out[32 + g / 8] |= (form as u8 >> 4) << (g % 8);
         }
-        // The first sign counts for all, the other two say where it does not hold.
-        let all = minus & 1;
-        let slot = (zero as u8) << 2 | (minus >> 1 ^ (all * 3)) & 3;
-        out[g / 2] |= slot << (g % 2 * 4);
-        out[32 + g / 8] |= all << (g % 8);
     }
     out[40..].copy_from_slice(&to_half(total / (3 * GROUPS) as f32).to_le_bytes());
     out
@@ -551,7 +543,6 @@ struct Part<'a> {
     sums16: &'a [i32],
     sums32: &'a [i32],
     groups: &'a [i8],
-    forms: &'a [i16],
 }
 
 impl<'a> Part<'a> {
@@ -569,11 +560,6 @@ impl<'a> Part<'a> {
                 sums32: x.sums32.view(from / 32, len / 32),
                 groups: if x.groups.len() > 0 {
                     x.groups.view(from, len)
-                } else {
-                    &[]
-                },
-                forms: if x.forms.len() > 0 {
-                    x.forms.view(from / 4 * FORMS, len / 4 * FORMS)
                 } else {
                     &[]
                 },
@@ -667,49 +653,58 @@ fn weave_ternary(from: &[u8], to: &mut [u8], r: usize) {
     to[(TRIPLES * MANY + r) * 2..][..2].copy_from_slice(&from[40..42]);
 }
 
-/// Adds up every four inputs in all forms. The four of a group lie sixteen columns apart. AVX2 looks up single bytes, so
-/// there the low bytes of the first sixteen forms come first and then the high ones. The others differ only in the sign.
-#[inline(always)]
-fn prepare(values: &[i8], forms: &mut [i16], level: Level) {
-    let places = values.chunks_exact(64).zip(forms.chunks_exact_mut(16 * FORMS));
-    for (values, forms) in places {
-        for (g, forms) in forms.chunks_exact_mut(FORMS).enumerate() {
-            let four = [0, 16, 32, 48].map(|k| i16::from(values[g + k]));
-            for (f, sum) in forms.iter_mut().enumerate() {
-                *sum = four[0] * SIGNS[0][f] + four[1] * SIGNS[1][f] + four[2] * SIGNS[2][f] + four[3] * SIGNS[3][f];
-            }
-            if level.looks_up_bytes() {
-                let mut halves = [0i16; 16];
-                for (k, pair) in halves[..8].iter_mut().enumerate() {
-                    *pair = forms[2 * k] & 255 | forms[2 * k + 1] << 8;
-                }
-                for (k, pair) in halves[8..].iter_mut().enumerate() {
-                    *pair = forms[2 * k] >> 8 & 255 | forms[2 * k + 1] & !255;
-                }
-                forms[..16].copy_from_slice(&halves);
-            }
+/// The four weights of each form as bytes, one more than they are, because one side of a product has to be positive.
+const WEIGHTS: [i32; FORMS] = {
+    let mut all = [0; FORMS];
+    let mut form = 0;
+    while form < FORMS {
+        let mut k = 0;
+        while k < 4 {
+            all[form] |= (SIGNS[k][form] + 1) << (8 * k);
+            k += 1;
+        }
+        form += 1;
+    }
+    all
+};
+
+/// The weights of one ternary block: four of each row, then the next group.
+#[repr(align(64))]
+struct Open([[[u8; 4]; MANY]; GROUPS]);
+
+fn open_plain(w: &[u8], open: &mut Open) {
+    let word =
+        |triple: usize, r: usize| u16::from_le_bytes([w[(triple * MANY + r) * 2], w[(triple * MANY + r) * 2 + 1]]);
+    for (g, rows) in open.0.iter_mut().enumerate() {
+        for (r, four) in rows.iter_mut().enumerate() {
+            let form = if g < 3 * TRIPLES {
+                word(g / 3, r) >> (g % 3 * 5) & 31
+            } else {
+                (0..REST).fold(0, |form, bit| form | word(bit, r) >> 15 << bit)
+            };
+            *four = WEIGHTS[usize::from(form)].to_le_bytes();
         }
     }
 }
 
-fn ternary_plain(weights: &[u8], x: &Part, i: usize, out: &mut [f32; MANY]) {
-    let short = |w: &[u8], at: usize| u16::from_le_bytes([w[at], w[at + 1]]);
+fn ternary_plain(weights: &[u8], x: &Part, n: usize, out: &mut [[f32; MANY]; TOGETHER]) {
+    let mut open = Open([[[0; 4]; MANY]; GROUPS]);
     for (b, w) in weights.chunks_exact(TERNARY).enumerate() {
-        let at = i * x.columns + b * BLOCK;
-        for (r, out) in out.iter_mut().enumerate() {
-            let words: [u16; TRIPLES] = std::array::from_fn(|triple| short(w, (triple * MANY + r) * 2));
-            let rest = (0..REST).fold(0, |form, bit| form | words[bit] >> 15 << bit);
-            let sum: i32 = (0..GROUPS)
-                .map(|g| {
-                    let form = if g < 3 * TRIPLES {
-                        words[g / 3] >> (g % 3 * 5) & 31
-                    } else {
-                        rest
-                    };
-                    i32::from(x.forms[(at / 4 + g) * FORMS + usize::from(form)])
-                })
-                .sum();
-            *out += sum as f32 * half(short(w, (TRIPLES * MANY + r) * 2)) * x.scales[at / 32];
+        open_plain(w, &mut open);
+        for (i, out) in out.iter_mut().enumerate().take(n) {
+            let at = i * x.columns + b * BLOCK;
+            let mut sums = [0i32; MANY];
+            for (rows, q) in open.0.iter().zip(x.groups[at..at + BLOCK].chunks_exact(4)) {
+                for (sum, w) in sums.iter_mut().zip(rows) {
+                    *sum += w.iter().zip(q).map(|(&w, &q)| i32::from(w) * i32::from(q)).sum::<i32>();
+                }
+            }
+            // The weights are one too large, so the sum of all inputs is one too many.
+            let all: i32 = x.sums32[at / 32..][..BLOCK / 32].iter().sum();
+            for (r, (out, sum)) in out.iter_mut().zip(sums).enumerate() {
+                let scale = &w[(TRIPLES * MANY + r) * 2..];
+                *out += (sum - all) as f32 * half(u16::from_le_bytes([scale[0], scale[1]])) * x.scales[at / 32];
+            }
         }
     }
 }
@@ -785,23 +780,8 @@ fn eight_plain(weights: &[u8], x: &Part, i: usize, out: &mut [f32; ROWS]) {
 
 #[cfg(target_arch = "x86_64")]
 mod x86 {
-    use super::{BLOCK, EIGHT, FORMS, FOUR, GROUPS, MANY, Part, REST, ROWS, SIGNS, SIX, TERNARY, TOGETHER, TRIPLES};
+    use super::{BLOCK, EIGHT, FOUR, GROUPS, MANY, Open, Part, REST, ROWS, SIX, TERNARY, TOGETHER, TRIPLES, WEIGHTS};
     use std::arch::x86_64::*;
-
-    /// The four weights of each form as bytes, one more than they are, because one side of a product has to be positive.
-    const WEIGHTS: [i32; FORMS] = {
-        let mut all = [0; FORMS];
-        let mut form = 0;
-        while form < FORMS {
-            let mut k = 0;
-            while k < 4 {
-                all[form] |= (SIGNS[k][form] as i32 + 1) << (8 * k);
-                k += 1;
-            }
-            form += 1;
-        }
-        all
-    };
 
     /// # Safety
     /// Needs these processor features, whole blocks in `weights`, and as many columns in each of the `N` vectors.
@@ -869,63 +849,86 @@ mod x86 {
         }
     }
 
-    /// All 64 sums of a block fit into 16 bits: 64 * 3 * 127 is less than 32,768.
+    /// As `open_plain`.
     ///
     /// # Safety
-    /// As for `ternary_wide`, for vector `i` only, and with prepared sums.
+    /// `w` must hold a ternary block.
+    #[target_feature(enable = "avx2")]
+    unsafe fn open_medium(w: *const u8, open: &mut Open) {
+        // SAFETY: both halves are inside the table.
+        let table = unsafe { [0, 8].map(|k| _mm256_loadu_si256(WEIGHTS.as_ptr().add(k).cast())) };
+        let two = _mm256_set1_epi8(2);
+        for side in 0..MANY / 8 {
+            let mut rest = _mm256_setzero_si256();
+            let mut put = |g: usize, form: __m256i| {
+                // Each half of the table is chosen by 3 bits, bit 3 says which half, and bit 4 turns all signs around.
+                let [a, b] = table.map(|t| _mm256_castsi256_ps(_mm256_permutevar8x32_epi32(t, form)));
+                let which = _mm256_castsi256_ps(_mm256_slli_epi32::<28>(form));
+                let four = _mm256_castps_si256(_mm256_blendv_ps(a, b, which));
+                let turn = _mm256_srai_epi32::<31>(_mm256_slli_epi32::<27>(form));
+                // 2 - four, if it has to be turned around: a number minus one is the same as all its bits flipped and negated.
+                let turned = _mm256_sub_epi8(_mm256_xor_si256(four, turn), turn);
+                let four = _mm256_add_epi8(turned, _mm256_and_si256(turn, two));
+                // SAFETY: `open` has this place.
+                unsafe { _mm256_store_si256(open.0[g].as_mut_ptr().add(side * 8).cast(), four) };
+            };
+            for triple in 0..TRIPLES {
+                // SAFETY: the block has 32 numbers for each triple.
+                let words = unsafe { _mm_loadu_si128(w.add((triple * MANY + side * 8) * 2).cast()) };
+                let words = _mm256_cvtepu16_epi32(words);
+                if triple < REST {
+                    let bit = _mm256_slli_epi32::<4>(_mm256_srli_epi32::<15>(words));
+                    rest = _mm256_or_si256(_mm256_srli_epi32::<1>(rest), bit);
+                }
+                put(triple * 3, words);
+                put(triple * 3 + 1, _mm256_srli_epi32::<5>(words));
+                put(triple * 3 + 2, _mm256_srli_epi32::<10>(words));
+            }
+            put(GROUPS - 1, rest);
+        }
+    }
+
+    /// # Safety
+    /// Needs these processor features, whole blocks in `weights`, and as many columns in each of the `n` vectors.
     #[target_feature(enable = "avx2,fma,f16c")]
-    pub unsafe fn ternary_medium(weights: &[u8], x: &Part, i: usize, out: &mut [f32; MANY]) {
-        assert!(x.forms.len() >= (i + 1) * x.columns / 4 * FORMS);
-        let low = _mm256_set1_epi16(15);
-        let (no_high, no_low) = (_mm256_set1_epi16(i16::MIN), _mm256_set1_epi16(0x80));
-        let mut total = [_mm256_setzero_ps(); 4];
+    pub unsafe fn ternary_medium(weights: &[u8], x: &Part, n: usize, out: &mut [[f32; MANY]; TOGETHER]) {
+        assert!(x.groups.len() >= n * x.columns && n * x.columns >= weights.len() / TERNARY * BLOCK);
+        let mut total = [[_mm256_setzero_ps(); 4]; TOGETHER];
+        let mut open = Open([[[0; 4]; MANY]; GROUPS]);
         for (b, w) in weights.chunks_exact(TERNARY).enumerate() {
             let w = w.as_ptr();
-            let at = i * x.columns + b * BLOCK;
-            // SAFETY: every read stays inside the block `w` or inside block `b` of the vector.
+            // SAFETY: every read stays inside the block `w` or inside block `b` of one of the vectors.
             unsafe {
-                let forms = x.forms.as_ptr().add(at / 4 * FORMS);
-                // Finds the sums for sixteen rows. The forms are in the low 4 bits, and bit 15 of `sign` turns them around.
-                let look = |g: usize, which: __m256i, sign: __m256i| {
-                    let table = forms.add(g * FORMS).cast::<__m128i>();
-                    let [lows, highs] = [0, 1].map(|k| _mm256_broadcastsi128_si256(_mm_loadu_si128(table.add(k))));
-                    let which = _mm256_and_si256(which, low);
-                    let a = _mm256_shuffle_epi8(lows, _mm256_or_si256(which, no_high));
-                    let b = _mm256_shuffle_epi8(highs, _mm256_or_si256(_mm256_slli_epi16::<8>(which), no_low));
-                    let sign = _mm256_srai_epi16::<15>(sign);
-                    _mm256_sub_epi16(_mm256_xor_si256(_mm256_or_si256(a, b), sign), sign)
-                };
-                for side in 0..2 {
-                    let mut sum = _mm256_setzero_si256();
-                    let mut rest = _mm256_setzero_si256();
-                    for triple in 0..TRIPLES {
-                        let word = _mm256_loadu_si256(w.add((triple * 2 + side) * 32).cast());
-                        if triple < REST {
-                            let bit = _mm256_slli_epi16::<4>(_mm256_srli_epi16::<15>(word));
-                            rest = _mm256_or_si256(_mm256_srli_epi16::<1>(rest), bit);
+                open_medium(w, &mut open);
+                let scale = w.add(TRIPLES * 2 * MANY).cast::<__m128i>();
+                let scale = [0, 1, 2, 3].map(|k| _mm256_cvtph_ps(_mm_loadu_si128(scale.add(k))));
+                for (i, total) in total.iter_mut().enumerate().take(n) {
+                    let at = i * x.columns + b * BLOCK;
+                    let inputs = x.groups.as_ptr().add(at).cast::<i32>();
+                    // All sums of a block fit into 16 bits: 64 * 2 * 2 * 127 is less than 32,768.
+                    let mut sum = [_mm256_setzero_si256(); 4];
+                    for (g, rows) in open.0.iter().enumerate() {
+                        let q = _mm256_set1_epi32(inputs.add(g).read_unaligned());
+                        for (k, sum) in sum.iter_mut().enumerate() {
+                            let four = _mm256_load_si256(rows.as_ptr().add(k * 8).cast());
+                            *sum = _mm256_add_epi16(*sum, _mm256_maddubs_epi16(four, q));
                         }
-                        let second = _mm256_srli_epi16::<5>(word);
-                        let third = _mm256_srli_epi16::<10>(word);
-                        sum = _mm256_add_epi16(sum, look(triple * 3, word, _mm256_slli_epi16::<11>(word)));
-                        sum = _mm256_add_epi16(sum, look(triple * 3 + 1, second, _mm256_slli_epi16::<6>(word)));
-                        sum = _mm256_add_epi16(sum, look(triple * 3 + 2, third, _mm256_slli_epi16::<1>(word)));
                     }
-                    sum = _mm256_add_epi16(sum, look(GROUPS - 1, rest, _mm256_slli_epi16::<11>(rest)));
-                    let scale = w.add(TRIPLES * 2 * MANY + side * 32).cast::<__m128i>();
-                    let input = _mm256_set1_ps(*x.scales.get_unchecked(at / 32));
-                    let halves = [_mm256_castsi256_si128(sum), _mm256_extracti128_si256::<1>(sum)];
-                    for (k, half) in halves.into_iter().enumerate() {
-                        let value = _mm256_cvtepi32_ps(_mm256_cvtepi16_epi32(half));
-                        let value = _mm256_mul_ps(value, _mm256_cvtph_ps(_mm_loadu_si128(scale.add(k))));
-                        let total = &mut total[side * 2 + k];
-                        *total = _mm256_add_ps(*total, _mm256_mul_ps(value, input));
+                    let all: i32 = x.sums32[at / 32..][..BLOCK / 32].iter().sum();
+                    let input = _mm256_set1_ps(x.scales[at / 32]);
+                    for k in 0..4 {
+                        let sum = _mm256_madd_epi16(sum[k], _mm256_set1_epi16(1));
+                        let value = _mm256_cvtepi32_ps(_mm256_sub_epi32(sum, _mm256_set1_epi32(all)));
+                        total[k] = _mm256_add_ps(total[k], _mm256_mul_ps(_mm256_mul_ps(value, scale[k]), input));
                     }
                 }
             }
         }
-        for (out, total) in out.chunks_exact_mut(8).zip(total) {
-            // SAFETY: `out` is a chunk of eight numbers.
-            unsafe { _mm256_storeu_ps(out.as_mut_ptr(), total) };
+        for (out, total) in out.iter_mut().zip(total) {
+            for (out, total) in out.chunks_exact_mut(8).zip(total) {
+                // SAFETY: `out` is a chunk of eight numbers.
+                unsafe { _mm256_storeu_ps(out.as_mut_ptr(), total) };
+            }
         }
     }
 
@@ -1221,16 +1224,26 @@ mod x86 {
     }
 }
 
+/// As `read_six`, with the wide registers of this processor.
+pub fn read_six_at(level: Level, row: &[u8], out: &mut [f32]) {
+    at_level!(level, read_six(row, out));
+}
+
 /// Reads one row of a 6-bit matrix in the file as plain numbers.
+#[inline(always)]
 pub fn read_six(row: &[u8], out: &mut [f32]) {
     for (block, out) in row.chunks_exact(210).zip(out.chunks_exact_mut(BLOCK)) {
         let scale = half(u16::from_le_bytes([block[208], block[209]]));
-        for (column, out) in out.iter_mut().enumerate() {
-            let (side, quarter, l) = (column / 128, column / 32 % 4, column % 32);
-            let low = block[side * 64 + quarter % 2 * 32 + l] >> (quarter / 2 * 4) & 15;
-            let high = block[128 + side * 32 + l] >> (quarter * 2) & 3;
-            let weight = i32::from(low | high << 4) - 32;
-            *out = scale * f32::from(block[192 + column / 16] as i8) * weight as f32;
+        // Sixteen columns share a scale and lie side by side in the file, so that they can be read together.
+        for (j, out) in out.chunks_exact_mut(16).enumerate() {
+            let (side, quarter, l) = (j / 8, j / 2 % 4, j % 2 * 16);
+            let low = &block[side * 64 + quarter % 2 * 32 + l..][..16];
+            let high = &block[128 + side * 32 + l..][..16];
+            let scale = scale * f32::from(block[192 + j] as i8);
+            for ((out, low), high) in out.iter_mut().zip(low).zip(high) {
+                let weight = low >> (quarter / 2 * 4) & 15 | (high >> (quarter * 2) & 3) << 4;
+                *out = scale * (i32::from(weight) - 32) as f32;
+            }
         }
     }
 }
@@ -1354,7 +1367,7 @@ pub mod tests {
             let x: Vec<f32> = (0..count * columns).map(|_| noise.float() * 3.0).collect();
             let mut results = Vec::new();
             for level in Level::available() {
-                let inputs = Inputs::new(level, count, columns, true);
+                let inputs = Inputs::new(count, columns, true);
                 for (i, x) in x.chunks_exact(columns).enumerate() {
                     unsafe { inputs.set(level, i, x, kind(format)) };
                 }
@@ -1366,7 +1379,7 @@ pub mod tests {
                 };
                 results.push(all(&inputs, count));
                 // One vector alone has to give the same as in a group, or a repeated translation could differ.
-                let alone = Inputs::new(level, 1, columns, true);
+                let alone = Inputs::new(1, columns, true);
                 unsafe { alone.set(level, 0, &x[5 * columns..6 * columns], kind(format)) };
                 assert_eq!(
                     all(&alone, 1),
@@ -1416,7 +1429,7 @@ pub mod tests {
             let store = plan.store().unwrap();
             (0..2).for_each(|p| unsafe { store.weave(&m, p, &t) });
             for level in Level::available() {
-                let x = Inputs::new(level, 1, 256, true);
+                let x = Inputs::new(1, 256, true);
                 unsafe { x.set(level, 0, &[1.5; 256], kind(format)) };
                 let done = |_, _, r: &[f32]| assert!(r[2..].iter().all(|&r| r == 0.0) && r[0] != 0.0);
                 unsafe { store.multiply(level, &m, 1..2, &x, 1, done) };
@@ -1443,7 +1456,7 @@ pub mod tests {
         for wanted in [0, 31, 32, 63] {
             let mut row = vec![0.0; columns];
             read_six(&data[wanted * data.len() / rows..][..data.len() / rows], &mut row);
-            let x = Inputs::new(Level::best(), 1, columns, true);
+            let x = Inputs::new(1, columns, true);
             unsafe { x.set(Level::best(), 0, &row, Kind::Groups) };
             let mut best = (f32::MIN, 0);
             let mut done = |p: usize, _, r: &[f32]| {
