@@ -70,6 +70,13 @@ pub struct Model {
     level: Level,
 }
 
+/// Words to read after what `memory` holds, and for how many of the last ones to tell the next word.
+pub struct Part<'a> {
+    pub memory: &'a mut Memory,
+    pub words: &'a [u32],
+    pub want: usize,
+}
+
 /// What the model remembers of the text so far.
 #[derive(Default)]
 pub struct Memory {
@@ -78,10 +85,6 @@ pub struct Memory {
 }
 
 impl Memory {
-    pub fn len(&self) -> usize {
-        self.len
-    }
-
     /// Forgets everything after the first `len` words.
     pub fn shorten(&mut self, len: usize) {
         self.len = self.len.min(len);
@@ -202,18 +205,33 @@ impl Model {
         self.team.size()
     }
 
-    /// Reads `words` after what `memory` holds. Returns the likeliest next word after each of the last `want` words.
-    pub fn read(&mut self, memory: &mut Memory, words: &[u32], want: usize) -> Vec<u32> {
-        let (s, count, past) = (&self.shape, words.len(), memory.len);
-        assert!(count <= BATCH && want <= count && past + count <= s.limit);
+    /// Reads each part after what its memory holds. Returns the likeliest next word after each of the last `want` words
+    /// of every part. Parts share the slow way from the main memory, so several cost little more than one.
+    pub fn read(&mut self, parts: &mut [Part]) -> Vec<Vec<u32>> {
+        let s = &self.shape;
         let (wide, narrow) = (s.heads * s.head, s.shared * s.head);
-        while memory.chunks.len() * CHUNK < past + count {
-            memory.chunks.push(Buffer::new(self.layers.len() * 2 * narrow * CHUNK));
+        // The part and the position of every word, and the words that are followed by an answer.
+        let (mut places, mut words, mut asked) = (Vec::new(), Vec::<u32>::new(), Vec::new());
+        let mut longest = 0;
+        for (n, part) in parts.iter_mut().enumerate() {
+            let end = part.memory.len + part.words.len();
+            assert!(part.want <= part.words.len() && end <= s.limit);
+            while part.memory.chunks.len() * CHUNK < end {
+                part.memory
+                    .chunks
+                    .push(Buffer::new(self.layers.len() * 2 * narrow * CHUNK));
+            }
+            places.extend((part.memory.len..end).map(|position| (n, position)));
+            words.extend(part.words);
+            asked.extend(words.len() - part.want..words.len());
+            longest = longest.max(part.memory.chunks.len() * CHUNK);
         }
-        for position in self.turns.len() / s.head..memory.chunks.len() * CHUNK {
+        let (count, want) = (words.len(), asked.len());
+        assert!(count <= BATCH);
+        for position in self.turns.len() / s.head..longest {
             math::turns(position, s.head / 2, s.base, &mut self.turns);
         }
-        let chunks = &memory.chunks;
+        let memories: Vec<&[Buffer<u16>]> = parts.iter().map(|p| p.memory.chunks.as_slice()).collect();
         // Keys (0) or values (1) of one head in one layer: positions of a chunk one after another.
         let place = |layer: usize, kind: usize, head: usize| ((layer * 2 + kind) * s.shared + head) * CHUNK * s.head;
         let meanings = &self.file[self.words.clone()];
@@ -226,7 +244,7 @@ impl Model {
         // that word, head or panel. `share`, `spread` and `each` end with a barrier.
         self.team.run(&|m| unsafe {
             let mut line = vec![0f32; s.width.max(s.head)];
-            let mut fit = vec![0f32; past + count];
+            let mut fit = vec![0f32; longest];
             let multiply = |w: &Matrix, panel: usize, x: &Inputs, out: &Buffer<f32>, stride: usize| {
                 store.multiply(level, w, panel, x, count, |i, r| {
                     out.part(i * stride + panel * ROWS, ROWS).copy_from_slice(r);
@@ -257,9 +275,9 @@ impl Model {
                     }
                 });
                 m.each(count, |i| {
-                    let position = past + i;
+                    let (part, position) = places[i];
                     let turn = &turns[position * s.head..][..s.head];
-                    let chunk = &chunks[position / CHUNK];
+                    let chunk = &memories[part][position / CHUNK];
                     let at = position % CHUNK * s.head;
                     for q in c.query.part(i * wide, wide).chunks_exact_mut(s.head) {
                         math::norm(level, q, &layer.query_norm, s.epsilon, &mut line[..s.head]);
@@ -277,9 +295,9 @@ impl Model {
                 });
                 m.each(s.heads, |h| {
                     let pair = h * s.shared / s.heads;
-                    for i in 0..count {
+                    for (i, &(part, position)) in places.iter().enumerate() {
                         let query = c.query.part(i * wide + h * s.head, s.head);
-                        let fit = &mut fit[..past + i + 1];
+                        let (chunks, fit) = (memories[part], &mut fit[..=position]);
                         for (chunk, fit) in chunks.iter().zip(fit.chunks_mut(CHUNK)) {
                             let keys = chunk.view(place(n, 0, pair), fit.len() * s.head);
                             math::scores(level, query, keys, scale, fit);
@@ -331,7 +349,7 @@ impl Model {
                 return;
             }
             m.each(want, |i| {
-                let x = c.x.view((count - want + i) * s.width, s.width);
+                let x = c.x.view(asked[i] * s.width, s.width);
                 math::norm(level, x, &self.last_norm, s.epsilon, &mut line[..s.width]);
                 c.small.set(level, i, &line[..s.width]);
             });
@@ -349,8 +367,13 @@ impl Model {
                     .for_each(|(best, top)| _ = best.fetch_max(top, Relaxed));
             });
         });
-        memory.len += count;
-        best.iter().map(|b| !(b.load(Relaxed) as u32)).collect()
+        let mut best = best.iter().map(|b| !(b.load(Relaxed) as u32));
+        let mut answers = Vec::new();
+        for part in parts {
+            part.memory.len += part.words.len();
+            answers.push(best.by_ref().take(part.want).collect());
+        }
+        answers
     }
 }
 

@@ -1,18 +1,20 @@
 //! Translates between Chinese and English on the processor, with a small Qwen3 model from a GGUF file.
 //!
-//! It does one thing: short texts, one at a time, with the shortest possible wait. What the model has read stays in
-//! memory, so a text that only grew or changed at its end is read again from there.
+//! It does one thing: one text at a time, with the shortest possible wait. What the model has read stays in memory, so a
+//! text that only grew or changed at its end is read again from there. Long texts are cut into pieces that are translated
+//! side by side, because fetching the weights from memory takes most of the time, and the pieces can share that.
 
 mod cpu;
 mod gguf;
 mod math;
 mod matrix;
 mod model;
+mod pieces;
 mod team;
 mod words;
 
-use memmap2::Mmap;
-use model::{BATCH, Memory, Model};
+use memmap2::{Mmap, UncheckedAdvice};
+use model::{BATCH, Memory, Model, Part};
 use std::{fs::File, ops::ControlFlow, path::Path, sync::Arc, time::Duration, time::Instant};
 use words::Words;
 
@@ -22,6 +24,9 @@ pub type Res<T> = Result<T, Error>;
 /// How many words are guessed from the last translation and checked together. Reading four words at once takes barely
 /// longer than reading one, because the time goes into fetching the weights from memory.
 const GUESS: usize = 3;
+
+/// How many pieces of a long text are translated side by side.
+const LANES: usize = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Language {
@@ -70,7 +75,7 @@ pub struct Report {
     pub read: usize,
     pub known: usize,
     pub written: usize,
-    /// Steps of the model for the written words. Fewer than words if guesses were right.
+    /// Steps of the model. Fewer than words if guesses were right or pieces were translated side by side.
     pub steps: usize,
     pub first_word: Duration,
     pub total: Duration,
@@ -78,7 +83,20 @@ pub struct Report {
     pub complete: bool,
 }
 
-/// The last request in one direction.
+/// A piece of text on its way through the model.
+struct Lane {
+    piece: usize,
+    request: Vec<u32>,
+    /// The last translation in this lane, to guess from.
+    hints: Vec<u32>,
+    answer: Vec<u32>,
+    /// What to read next once the request is read: the last written word, and guesses for the following ones.
+    step: Vec<u32>,
+    /// The start of a character that is spread over several words.
+    pending: Vec<u8>,
+}
+
+/// What was last read and written in one lane, in one direction.
 #[derive(Default)]
 struct Session {
     memory: Memory,
@@ -92,7 +110,7 @@ pub struct Translator {
     words: Words,
     begin: u32,
     end: u32,
-    sessions: [Session; 2],
+    sessions: [[Session; LANES]; 2],
 }
 
 impl Translator {
@@ -122,6 +140,9 @@ impl Translator {
             )
         });
         let (model, words) = (model?, words?);
+        // Most of the file was copied and is not needed again. What is, the system brings back by itself.
+        // SAFETY: nothing was changed in this read-only view of a file, so nothing can be lost.
+        unsafe { file.unchecked_advise(UncheckedAdvice::DontNeed)? };
         let (begin, end) = (words.special("<|im_start|>")?, words.special("<|im_end|>")?);
         Ok(Self {
             model,
@@ -153,31 +174,18 @@ impl Translator {
     pub fn warm_up(&mut self) {
         for to in [Language::Chinese, Language::English] {
             let words = self.request("", to);
+            let session = &mut self.sessions[to as usize][0];
+            session.keep(&words);
             // The end differs as soon as there is text.
-            self.recall(to, &words[..words.len() - 5], 0);
+            let new = &words[session.words.len()..words.len() - 5];
+            let (memory, want) = (&mut session.memory, 0);
+            self.model.read(&mut [Part {
+                memory,
+                words: new,
+                want,
+            }]);
+            session.words.extend(new);
         }
-    }
-
-    /// Brings the memory to hold exactly `words`, and reads only what is new. Returns the likeliest next word.
-    fn recall(&mut self, to: Language, words: &[u32], want: usize) -> (usize, Option<u32>) {
-        let session = &mut self.sessions[to as usize];
-        let same = session.words.iter().zip(words).take_while(|(a, b)| a == b).count();
-        let known = same.min(words.len() - want);
-        session.memory.shorten(known);
-        session.words.truncate(known);
-        let mut next = None;
-        while session.memory.len() < words.len() {
-            let from = session.memory.len();
-            let part = &words[from..words.len().min(from + BATCH)];
-            let last = from + part.len() == words.len();
-            next = self
-                .model
-                .read(&mut session.memory, part, if last { want } else { 0 })
-                .first()
-                .copied();
-            session.words.extend(part);
-        }
-        (known, next)
     }
 
     /// Translates `text`. `write` gets each new part of the translation as soon as it is known, and can stop it.
@@ -189,68 +197,184 @@ impl Translator {
     ) -> Res<Report> {
         let start = Instant::now();
         let text = text.trim();
-        let mut report = Report::default();
-        if text.is_empty() {
-            report.complete = true;
-            return Ok(report);
-        }
-        let words = self.request(text, to);
-        // Neither language needs twice as many words as the other. This only ends a translation that repeats itself.
-        let most = words.len() * 2 + 64;
-        if words.len() + most + GUESS > self.model.limit() {
-            return Err("the text is too long to translate at once".into());
-        }
-        report.read = words.len();
-        let (known, next) = self.recall(to, &words, 1);
-        report.known = known;
-        report.first_word = start.elapsed();
-        let hints = std::mem::take(&mut self.sessions[to as usize].answer);
-        let mut answer = Vec::new();
-        let mut ready = next.into_iter().collect::<Vec<_>>();
-        let mut pending = Vec::new();
-        'writing: while let Some(&last) = ready.last() {
-            for &word in &ready {
-                if word == self.end {
-                    report.complete = true;
-                    break 'writing;
-                }
-                answer.push(word);
-                pending.extend_from_slice(self.words.bytes(word));
-                // A character can be spread over several words. Show it once it is whole.
-                let whole = match std::str::from_utf8(&pending) {
-                    Ok(_) => pending.len(),
-                    Err(e) => e.valid_up_to(),
-                };
-                if whole > 0 {
-                    let part: Vec<u8> = pending.drain(..whole).collect();
-                    if write(&String::from_utf8_lossy(&part)).is_break() {
-                        break 'writing;
+        let pieces = pieces::cut(text);
+        let mut report = Report {
+            complete: true,
+            ..Report::default()
+        };
+        // What is written of each piece but not shown yet, because an earlier piece is not finished.
+        let mut waiting = vec![String::new(); pieces.len()];
+        let mut finished = vec![false; pieces.len()];
+        let (mut shown, mut next) = (0, 0);
+        let mut lanes: [Option<Lane>; LANES] = Default::default();
+        while shown < pieces.len() {
+            for (n, lane) in lanes.iter_mut().enumerate() {
+                if lane.is_none() && next < pieces.len() {
+                    let request = self.request(&text[pieces[next].clone()], to);
+                    if request.len() + most(&request) + GUESS > self.model.limit() {
+                        return Err("the model cannot read that much at once".into());
                     }
-                }
-                if answer.len() >= most {
-                    break 'writing;
+                    let session = &mut self.sessions[to as usize][n];
+                    session.keep(&request[..request.len() - 1]);
+                    report.read += request.len();
+                    report.known += session.words.len();
+                    let hints = std::mem::take(&mut session.answer);
+                    let (answer, step, pending) = Default::default();
+                    *lane = Some(Lane {
+                        piece: next,
+                        request,
+                        hints,
+                        answer,
+                        step,
+                        pending,
+                    });
+                    next += 1;
                 }
             }
-            let mut step = vec![last];
-            step.extend(guess(&hints, &answer));
-            let session = &mut self.sessions[to as usize];
-            let before = session.memory.len();
-            let found = self.model.read(&mut session.memory, &step, step.len());
+            let finds = self.step(&mut lanes, to);
             report.steps += 1;
-            // A guess counts only if the model would have written the same word. So the result never changes.
-            let right = step[1..]
-                .iter()
-                .zip(&found)
-                .take_while(|(guess, found)| guess == found)
-                .count();
-            session.memory.shorten(before + 1 + right);
-            session.words.extend(&step[..1 + right]);
-            ready = found[..=right].to_vec();
+            let mut stop = false;
+            for ((lane, session), found) in lanes.iter_mut().zip(&mut self.sessions[to as usize]).zip(finds) {
+                let Some(l) = lane.as_mut().filter(|_| !found.is_empty()) else {
+                    continue;
+                };
+                let mut ends = false;
+                for word in found {
+                    ends = word == self.end;
+                    if ends {
+                        break;
+                    }
+                    l.answer.push(word);
+                    report.written += 1;
+                    l.pending.extend_from_slice(self.words.bytes(word));
+                    // Show a character once it is whole.
+                    let whole = match std::str::from_utf8(&l.pending) {
+                        Ok(_) => l.pending.len(),
+                        Err(e) => e.valid_up_to(),
+                    };
+                    let part: Vec<u8> = l.pending.drain(..whole).collect();
+                    waiting[l.piece] += &String::from_utf8_lossy(&part);
+                    if l.answer.len() >= most(&l.request) {
+                        (ends, report.complete) = (true, false);
+                        break;
+                    }
+                }
+                if ends {
+                    finished[l.piece] = true;
+                    session.answer = std::mem::take(&mut l.answer);
+                    *lane = None;
+                } else {
+                    l.step = l.answer[l.answer.len() - 1..].to_vec();
+                    l.step.extend(guess(&l.hints, &l.answer));
+                }
+            }
+            while !stop && shown < pieces.len() {
+                let part = std::mem::take(&mut waiting[shown]);
+                if !part.is_empty() {
+                    if report.first_word.is_zero() {
+                        report.first_word = start.elapsed();
+                    }
+                    stop = write(&part).is_break();
+                }
+                if !finished[shown] {
+                    break;
+                }
+                shown += 1;
+                if let Some(piece) = pieces.get(shown) {
+                    let gap = &text[pieces[shown - 1].end..piece.start];
+                    // Chinese has no space between sentences.
+                    let space = if to == Language::Chinese { "" } else { " " };
+                    stop |= write(if gap.contains('\n') { gap } else { space }).is_break();
+                }
+            }
+            if stop {
+                report.complete = false;
+                for (lane, session) in lanes.iter_mut().zip(&mut self.sessions[to as usize]) {
+                    if let Some(lane) = lane.take() {
+                        session.answer = lane.answer;
+                    }
+                }
+                break;
+            }
         }
-        report.written = answer.len();
-        self.sessions[to as usize].answer = answer;
+        // Only the first lane is worth its memory for a text that changes a little.
+        for session in &mut self.sessions[to as usize][1..] {
+            (session.memory, session.words) = Default::default();
+        }
         report.total = start.elapsed();
         Ok(report)
+    }
+
+    /// Lets every lane read on. Returns the new words of each lane, or none if it is still reading its request.
+    fn step(&mut self, lanes: &mut [Option<Lane>; LANES], to: Language) -> [Vec<u32>; LANES] {
+        // Writing goes first. The rest of the room is for reading, and the earliest piece gets it first.
+        let mut room = BATCH - lanes.iter().flatten().map(|l| l.step.len()).sum::<usize>();
+        let mut order: Vec<usize> = (0..LANES)
+            .filter(|&n| lanes[n].as_ref().is_some_and(|l| l.step.is_empty()))
+            .collect();
+        order.sort_by_key(|&n| lanes[n].as_ref().map(|l| l.piece));
+        let sessions = &mut self.sessions[to as usize];
+        let mut takes = [0; LANES];
+        for n in order {
+            let Some(lane) = &lanes[n] else { continue };
+            takes[n] = room.min(lane.request.len() - sessions[n].words.len());
+            room -= takes[n];
+        }
+        let (mut parts, mut who) = (Vec::new(), Vec::new());
+        for (n, (lane, session)) in lanes.iter().zip(sessions.iter_mut()).enumerate() {
+            let Some(lane) = lane else { continue };
+            let (words, want) = if lane.step.is_empty() {
+                let words = &lane.request[session.words.len()..][..takes[n]];
+                (
+                    words,
+                    usize::from(session.words.len() + words.len() == lane.request.len()),
+                )
+            } else {
+                (lane.step.as_slice(), lane.step.len())
+            };
+            if !words.is_empty() {
+                session.words.extend(words);
+                parts.push(Part {
+                    memory: &mut session.memory,
+                    words,
+                    want,
+                });
+                who.push(n);
+            }
+        }
+        let mut finds: [Vec<u32>; LANES] = Default::default();
+        for (n, mut found) in who.into_iter().zip(self.model.read(&mut parts)) {
+            if let Some(Lane { step, .. }) = lanes[n].as_ref().filter(|l| !l.step.is_empty()) {
+                // A guess counts only if the model would have written the same word. So the result never changes.
+                let right = step[1..]
+                    .iter()
+                    .zip(&found)
+                    .take_while(|(guess, found)| guess == found)
+                    .count();
+                found.truncate(right + 1);
+                let session = &mut sessions[n];
+                session.cut(session.words.len() - (step.len() - 1 - right));
+            }
+            finds[n] = found;
+        }
+        finds
+    }
+}
+
+/// Neither language needs twice as many words as the other. This only ends a translation that repeats itself.
+fn most(request: &[u32]) -> usize {
+    request.len() * 2 + 64
+}
+
+impl Session {
+    /// Forgets everything from the first word that differs from `words`.
+    fn keep(&mut self, words: &[u32]) {
+        self.cut(self.words.iter().zip(words).take_while(|(a, b)| a == b).count());
+    }
+
+    fn cut(&mut self, len: usize) {
+        self.words.truncate(len);
+        self.memory.shorten(len);
     }
 }
 
@@ -412,13 +536,42 @@ mod tests {
             .unwrap();
         assert!(!report.complete && report.written == 1);
         assert_eq!(all(&mut t, "Where is this shop?").0, "这家店在哪里？");
-        assert!(
-            t.translate(
-                &"word ".repeat(40_000),
-                Language::Chinese,
-                |_| ControlFlow::Continue(())
-            )
-            .is_err()
-        );
+    }
+
+    #[test]
+    #[ignore = "needs the model"]
+    fn pieces_side_by_side_give_the_same_as_one_after_another() {
+        let sentences = [
+            "The caravan left the harbor before sunrise, heading for the old fortress.",
+            "Nobody in the village remembered who had built the bridge.",
+            "Her notebook listed every price she had paid since spring.",
+            "The captain changed the route twice because a second storm was expected.",
+        ];
+        let text: String = (0..60)
+            .map(|n| {
+                format!(
+                    "{}{}",
+                    sentences[(n * 7 + n / 4) % 4],
+                    if n % 5 == 4 { "\n\n" } else { " " }
+                )
+            })
+            .collect();
+        let pieces = pieces::cut(text.trim());
+        assert!(pieces.len() > 2);
+        let mut t = model();
+        let (together, report) = all(&mut t, &text);
+        assert!(report.complete);
+        let mut alone = String::new();
+        for (n, piece) in pieces.iter().enumerate() {
+            let gap = if n == 0 {
+                ""
+            } else {
+                &text[pieces[n - 1].end..piece.start]
+            };
+            alone += if gap.contains('\n') { gap } else { "" };
+            alone += &all(&mut model(), &text[piece.clone()]).0;
+        }
+        assert_eq!(together, alone);
+        assert_eq!(together, all(&mut t, &text).0, "what is remembered must not matter");
     }
 }

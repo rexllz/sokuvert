@@ -13,7 +13,13 @@ use sokuvert_engine::{Language, Translator};
 use std::io::{IsTerminal, Read, Write};
 use std::os::unix::{net::UnixStream, process::CommandExt};
 use std::process::{Command, ExitCode, Stdio};
-use std::{env, ops::ControlFlow, path::PathBuf, thread::sleep, time::Duration};
+use std::{
+    env,
+    ops::ControlFlow,
+    path::PathBuf,
+    thread::sleep,
+    time::{Duration, Instant},
+};
 
 pub type Res<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
@@ -66,14 +72,17 @@ fn show(order: Order) -> Res<()> {
         .stderr(Stdio::null())
         .process_group(0);
     let mut serve = serve.spawn()?;
-    for _ in 0..1000 {
+    let (start, mut ended) = (Instant::now(), None);
+    while start.elapsed() < Duration::from_secs(3) {
         if send(order)? {
             return Ok(());
         }
-        if let Some(status) = serve.try_wait()? {
+        ended = ended.or(serve.try_wait()?);
+        // If two orders come at the same moment, one of the two programs ends and the other one answers soon.
+        if let Some(status) = ended.filter(|_| start.elapsed() > Duration::from_millis(500)) {
             return Err(format!("the background program ended with {status}. Run `sokuvert serve` to see why.").into());
         }
-        sleep(Duration::from_millis(2));
+        sleep(Duration::from_millis(1));
     }
     Err("the background program does not answer".into())
 }
