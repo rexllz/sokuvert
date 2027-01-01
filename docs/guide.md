@@ -19,11 +19,12 @@ If you copy before the translation is complete, it is copied as soon as it is do
 
 | Command | What it does |
 | --- | --- |
-| `sokuvert` | Translates the selected text. Chinese becomes English, English becomes Chinese. |
+| `sokuvert` | Translates the selected text. Chinese becomes English, English becomes Chinese, and added languages become yours. |
 | `sokuvert type` | Opens a field and translates while you type. Works with input methods. |
 | `sokuvert captions` | Starts subtitles for what the computer plays, or ends them. |
 | `sokuvert print [TEXT]` | Prints the translation of the text, or of the standard input. |
 | `sokuvert setup` | Downloads the model. `--accept-license` skips the question. |
+| `sokuvert setup ja ko` | Adds languages, here Japanese and Korean. The codes replace those from the last time. `--into en` sets what they are translated into and skips the question. |
 | `sokuvert setup captions` | Downloads the speech model for subtitles. Needs `tar` and `bzip2`. |
 | `sokuvert stop` | Ends the background program and frees its memory. |
 | `sokuvert serve` | Is the background program. Start it yourself only to read its messages. |
@@ -33,6 +34,9 @@ If you copy before the translation is complete, it is copied as soon as it is do
 The first use starts a program that keeps the model in memory, about 360 MB. It
 ends by itself after 15 minutes without use. If the clipboard still holds a
 translation from it, it only frees the model and ends once you copy something else.
+
+The model for other languages is loaded when it is needed, takes another 1.4 GB, and is freed five minutes after its
+last use.
 
 ## Subtitles
 
@@ -59,11 +63,14 @@ accent = #a9b665
 keep-minutes = 15
 # Processor cores to use. The default is three quarters of them.
 threads = 6
-# A command for selections in other scripts, such as Japanese or Russian, instead of a note in the panel
+# The languages from `sokuvert setup`, and what they are translated into
+languages = ja ko
+into = zh
+# A command for selections that no downloaded model can translate, instead of a note in the panel
 other = my-other-translator --from-selection
 # The sound output to write subtitles for, instead of the usual one
 listen-to = alsa_output.usb-headset
-# Another place for the model file
+# Another place for the model for Chinese and English
 model = /data/models/rikai-0.5b-q4_k_m.gguf
 ```
 
@@ -76,4 +83,5 @@ model = /data/models/rikai-0.5b-q4_k_m.gguf
 | "The speech model is missing." | Run `sokuvert setup captions`. |
 | "The model is missing." | Run `sokuvert setup`. |
 | The panel opens and closes at once | Add `repeat=false` to the shortcut, or what your compositor calls it. |
-| "This is neither Chinese nor English." | The model knows only these two. See `other` in the settings. |
+| "This looks like Korean." | Run the command that the note shows. It downloads the model for other languages. |
+| A short French or German text comes out badly | Name the language: `sokuvert setup fr de`. |

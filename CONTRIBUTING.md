@@ -16,7 +16,7 @@ problems [privately](SECURITY.md).
 | `crates/sokuvert/src/text.rs` | Fonts, line breaks and drawing |
 | `crates/sokuvert/src/field.rs` | Editing in the typing field |
 | `crates/sokuvert/src/worker.rs` | The thread that translates |
-| `crates/sokuvert/src/setup.rs` | The download of the model |
+| `crates/sokuvert/src/setup.rs` | The download of the models |
 
 ## Check a change
 
@@ -28,10 +28,11 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo test --locked --workspace
 ```
 
-After a change to the engine, also run the tests that need the model:
+After a change to the engine, also run the tests that need both models:
 
 ```sh
 SOKUVERT_MODEL=~/.local/share/sokuvert/rikai-0.5b-q4_k_m.gguf \
+SOKUVERT_LARGE_MODEL=~/.local/share/sokuvert/hy-mt3-1.8b-q4_k_m.gguf \
     cargo test --release --locked --workspace -- --include-ignored
 ```
 

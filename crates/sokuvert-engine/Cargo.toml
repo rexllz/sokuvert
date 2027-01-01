@@ -1,6 +1,6 @@
 [package]
 name = "sokuvert-engine"
-description = "CPU inference for small Qwen3 translation models in GGUF, built for short texts"
+description = "CPU inference for small Qwen3 and Hunyuan translation models in GGUF, built for short texts"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

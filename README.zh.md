@@ -17,7 +17,7 @@
 2. **按**快捷键，译文出现在鼠标旁边。
 3. **点**译文就复制，点别处就关闭。
 
-它在你自己的处理器上离线运行，选中和输入的内容都不会离开这台电脑。
+它在你自己的处理器上离线运行，选中和输入的内容都不会离开这台电脑。日语、韩语和[其他语言](#其他语言)可以另外添加。
 
 <p align="center"><img src="docs/selection.png" alt="选中了三行英文更新说明，鼠标下方的深色小窗里是中文译文" width="640"></p>
 
@@ -63,6 +63,16 @@ Alt+Shift+T repeat=false { spawn "sokuvert" "type"; }
 
 两种小窗里都可以按回车复制、按 Esc 关闭。在终端里用 `sokuvert print "文字"`。全部按键、命令和设置见[使用指南](docs/guide.zh.md)。
 
+### 其他语言
+
+下载一次其他语言的模型（1.3 GiB），并写上你会读到的语言：
+
+```sh
+sokuvert setup ja ko
+```
+
+它会问你想看哪种语言。之后 `Alt+T` 就会把日语和韩语译成这种语言，中英互译和以前一样快。文字是什么语言会自动判断。全部语言代码见 `sokuvert help`。字幕目前仍只支持中文和英文。
+
 ### 实时字幕
 
 先下载一次语音模型（130 MiB），再给 `sokuvert captions` 绑定第三个快捷键：
@@ -77,9 +87,12 @@ sokuvert setup captions
 
 ## 译文质量
 
-模型很小，只有 5 亿参数。日常文字、文档和消息翻得不错，但仍会出错，遇到人名、游戏或行业术语只能猜。重要内容请自己核对。
+中英文模型很小，只有 5 亿参数。日常文字、文档和消息翻得不错，但仍会出错，遇到人名、游戏或行业术语只能猜。重要内容请自己核对。
 
-它只懂中文和英文。选中其他文字（例如日文、俄文）时，小窗会直接说明，不会乱编。法语、德语等拉丁字母的语言仍会交给模型，结果不好。
+没有下载其他语言的模型时，小窗会说明这是什么语言、运行什么命令来添加，不会乱编。有两种情况不容易分清：
+
+- 只有几个词的法语或德语看起来像英语。在 `setup` 里写上这些语言，四个词就够判断。
+- 完全没有假名的日文可能会被当成中文。
 
 说话清楚时字幕跟得上，有配乐也可以。人名容易错，几个人同时说话或声音嘈杂时会漏词。还没说完的那一行会一直变，直到这句话结束。
 
@@ -95,7 +108,17 @@ sokuvert setup captions
 | 77 个词的段落，全部译完 | 0.6 秒 |
 | 2300 个词的长文，全部译完 | 4.4 秒 |
 
+使用其他语言的模型时：
+
+| | 时间 |
+| --- | --- |
+| 一句日语问句，全部译完 | 0.12 秒 |
+| 四句话的日语段落，全部译完 | 1.6 秒 |
+| 五分钟没用过，重新加载模型 | 0.12 秒 |
+
 实际速度主要取决于处理器读内存有多快。原因和自己测量的方法见[引擎说明（英文）](docs/engine.md)。
+
+其他语言的模型使用时占 1.4 GB 内存，五分钟不用就释放。
 
 开着字幕时，大约一直占用一个处理器核心和 600 MB 内存。
 
@@ -107,6 +130,8 @@ sokuvert setup captions
 
 代码使用 [MIT 许可](LICENSE)。
 
-模型不在这个仓库里，有自己的许可。它是 rikai LLC 的[Rikai Chinese-English Translation 0.5B](https://huggingface.co/rikai-translate/Rikai-Chinese-English-Translation-0.5B)，使用[rikAI Community License](https://huggingface.co/rikai-translate/Rikai-Chinese-English-Translation-0.5B-GGUF/blob/c99633c68181657a7dfc3abb3d88001e5114aacd/LICENSE)：个人使用和学习免费，年收入不超过 30 万美元的个人和组织也免费，其他情况要向 rikai 购买商业许可。本项目与 rikai 没有关联。
+模型都不在这个仓库里，各有自己的许可。中英文模型是 rikai LLC 的[Rikai Chinese-English Translation 0.5B](https://huggingface.co/rikai-translate/Rikai-Chinese-English-Translation-0.5B)，使用[rikAI Community License](https://huggingface.co/rikai-translate/Rikai-Chinese-English-Translation-0.5B-GGUF/blob/c99633c68181657a7dfc3abb3d88001e5114aacd/LICENSE)：个人使用和学习免费，年收入不超过 30 万美元的个人和组织也免费，其他情况要向 rikai 购买商业许可。本项目与 rikai 没有关联。
 
-字幕使用 [X-ASR](https://github.com/Gilgamesh-J/X-ASR)，由 [k2-fsa](https://github.com/k2-fsa/sherpa-onnx) 转换格式，采用 Apache License 2.0，同样不在这个仓库里。
+其他语言使用腾讯的 [Hy-MT3 1.8B](https://huggingface.co/tencent/Hy-MT3-1.8B)，采用 Apache License 2.0。
+
+字幕使用 [X-ASR](https://github.com/Gilgamesh-J/X-ASR)，由 [k2-fsa](https://github.com/k2-fsa/sherpa-onnx) 转换格式，采用 Apache License 2.0。

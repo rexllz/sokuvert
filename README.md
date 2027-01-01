@@ -25,6 +25,7 @@ Read Chinese or English text in the other language without leaving the program y
 3. **Click** it to copy, or click anywhere else to close it.
 
 It runs on your processor, offline. Nothing you select or type leaves the computer.
+Japanese, Korean and [other languages](#other-languages) can be added.
 
 <p align="center"><img src="docs/selection.png" alt="Three selected lines of English release notes, with their Chinese translation in a small dark panel below the pointer" width="640"></p>
 
@@ -75,6 +76,18 @@ Write the full path, usually `~/.cargo/bin/sokuvert`, if the compositor does not
 In both, Enter copies and Esc closes. In a terminal, use `sokuvert print "some text"`.
 The [guide](docs/guide.md) lists all keys, commands and settings.
 
+### Other languages
+
+Download the model for other languages once, 1.3 GiB, and name the ones you read:
+
+```sh
+sokuvert setup ja ko
+```
+
+It asks which language you want to read. From then on, `Alt+T` translates Japanese and Korean into that language, and
+Chinese and English stay as fast as before. sokuvert notices by itself what language a text is in. `sokuvert help` lists
+the codes. Subtitles are still for Chinese and English only.
+
 ### Subtitles
 
 Download the speech model once, 130 MiB, and bind a third key to `sokuvert captions`:
@@ -90,13 +103,15 @@ other language. sokuvert notices by itself whether somebody speaks Chinese or En
 
 ## What to expect
 
-The model is small: it has half a billion parameters. Everyday text, documentation and messages come out
+The model for Chinese and English is small: it has half a billion parameters. Everyday text, documentation and messages come out
 well. It can still be wrong, and it guesses at names and at special terms from
 games or trades. Check anything that matters.
 
-It knows only Chinese and English. For text in another script the panel says so
-instead of making something up. French or German selections are sent to the
-model and give poor results.
+Without the model for other languages, the panel names the language and the command to add it, instead of making
+something up. Two things are hard to tell apart:
+
+- A few words in French or German look like English. Name these languages in `setup`, and four words are enough.
+- Japanese without any kana can look like Chinese.
 
 Subtitles follow clear speech well, also with music behind it. They get names wrong, and can miss words when several
 people talk at once or it is loud. The line that is still spoken changes until the sentence is over.
@@ -113,8 +128,18 @@ Measured on a laptop with a Ryzen 9 9955HX, 12 threads, no graphics card used:
 | A paragraph of 77 words, complete | 0.6 s |
 | A text of 2,300 words, complete | 4.4 s |
 
+With the model for other languages:
+
+| | Time |
+| --- | --- |
+| A Japanese question, complete | 0.12 s |
+| A Japanese paragraph of four sentences, complete | 1.6 s |
+| Loading the model, if it was not used for five minutes | 0.12 s |
+
 Your numbers depend mostly on how fast the processor can read its memory.
 [How the engine works](docs/engine.md) explains why, and how to measure it yourself.
+
+The model for other languages needs 1.4 GB of memory while it is in use, and is freed five minutes later.
 
 While subtitles are on, they keep about one processor core busy and need about 600 MB of memory.
 
@@ -127,7 +152,7 @@ change. Security problems go through [SECURITY.md](SECURITY.md).
 
 The code is under the [MIT license](LICENSE).
 
-The model is not part of this repository and has its own license. It is
+The models are not part of this repository and have their own licenses. The one for Chinese and English is
 [Rikai Chinese-English Translation 0.5B](https://huggingface.co/rikai-translate/Rikai-Chinese-English-Translation-0.5B)
 by rikai LLC, under the
 [rikAI Community License](https://huggingface.co/rikai-translate/Rikai-Chinese-English-Translation-0.5B-GGUF/blob/c99633c68181657a7dfc3abb3d88001e5114aacd/LICENSE).
@@ -135,5 +160,7 @@ It is free for personal use and study, and for people and organizations with a
 yearly revenue of up to US$300,000. Others need a commercial license from rikai.
 This project is not affiliated with rikai.
 
+Other languages use [Hy-MT3 1.8B](https://huggingface.co/tencent/Hy-MT3-1.8B) by Tencent, under the Apache License 2.0.
+
 Subtitles use [X-ASR](https://github.com/Gilgamesh-J/X-ASR), converted by
-[k2-fsa](https://github.com/k2-fsa/sherpa-onnx), under the Apache License 2.0. It is not part of this repository either.
+[k2-fsa](https://github.com/k2-fsa/sherpa-onnx), under the Apache License 2.0.

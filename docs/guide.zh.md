@@ -19,11 +19,12 @@
 
 | 命令 | 作用 |
 | --- | --- |
-| `sokuvert` | 翻译选中的文字。中文译成英文，英文译成中文。 |
+| `sokuvert` | 翻译选中的文字。中文译成英文，英文译成中文，添加的语言译成你的语言。 |
 | `sokuvert type` | 打开输入框，边打字边翻译，支持输入法。 |
 | `sokuvert captions` | 打开或关闭电脑声音的实时字幕。 |
 | `sokuvert print [文字]` | 在终端输出译文，也可以从标准输入读取。 |
 | `sokuvert setup` | 下载模型。加 `--accept-license` 就不再询问许可。 |
+| `sokuvert setup ja ko` | 添加语言，这里是日语和韩语。每次写的语言会替换上一次的。加 `--into zh` 可以指定译成什么语言，不再询问。 |
 | `sokuvert setup captions` | 下载字幕用的语音模型，需要 `tar` 和 `bzip2`。 |
 | `sokuvert stop` | 结束后台程序，释放内存。 |
 | `sokuvert serve` | 后台程序本身。只有想看它的报错时才需要手动启动。 |
@@ -31,6 +32,8 @@
 ## 后台程序
 
 第一次使用时会启动一个程序，把模型留在内存里，约占 360 MB。15 分钟不用就自动退出。如果剪贴板里还是它提供的译文，就只释放模型，等你复制了别的内容再退出。
+
+其他语言的模型在需要时才加载，另占 1.4 GB，最后一次使用五分钟后释放。
 
 ## 实时字幕
 
@@ -55,11 +58,14 @@ accent = #a9b665
 keep-minutes = 15
 # 使用的处理器核心数，默认是四分之三
 threads = 6
-# 选中日文、俄文等其他文字时，不显示提示，改为执行这个命令
+# `sokuvert setup` 里选的语言，以及译成什么语言
+languages = ja ko
+into = zh
+# 选中的文字没有模型能翻译时，不显示提示，改为执行这个命令
 other = my-other-translator --from-selection
 # 给这个声音输出加字幕，而不是当前的输出
 listen-to = alsa_output.usb-headset
-# 模型文件放在别处
+# 中英文模型放在别处
 model = /data/models/rikai-0.5b-q4_k_m.gguf
 ```
 
@@ -72,4 +78,5 @@ model = /data/models/rikai-0.5b-q4_k_m.gguf
 | “The speech model is missing.” | 运行 `sokuvert setup captions`。 |
 | “The model is missing.” | 运行 `sokuvert setup`。 |
 | 小窗一打开就关掉 | 给快捷键加上 `repeat=false`，或你的桌面里同样作用的选项。 |
-| “This is neither Chinese nor English.” | 模型只懂这两种语言，可以用设置里的 `other` 转给别的程序。 |
+| “This looks like Korean.” | 运行提示里的命令，它会下载其他语言的模型。 |
+| 很短的法语或德语译得很差 | 写明语言：`sokuvert setup fr de`。 |
