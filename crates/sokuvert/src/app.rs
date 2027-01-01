@@ -3,6 +3,7 @@
 //! The panel floats over an invisible surface that covers the screen. That surface tells where the pointer is, which
 //! Wayland otherwise keeps to itself, and it catches a click elsewhere. The program below never sees half of a click.
 
+mod captions;
 mod events;
 
 use crate::Res;
@@ -10,6 +11,7 @@ use crate::config::{Colors, Config};
 use crate::field::{Field, Move};
 use crate::text::{Canvas, Color, Fonts, Layout};
 use crate::worker::{Answer, Worker};
+use captions::Captions;
 use events::Keys;
 use memmap2::MmapMut;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
@@ -59,6 +61,7 @@ use wayland_protocols_wlr::layer_shell::v1::client::{
 pub enum Order {
     Selection = b's',
     Type = b't',
+    Captions = b'c',
     Stop = b'q',
 }
 
@@ -174,6 +177,7 @@ pub struct App {
     fonts: Fonts,
     worker: Worker,
     view: Option<View>,
+    captions: Option<Captions>,
     used: Instant,
     /// The model was not used for a while and is not in memory.
     resting: bool,
@@ -242,6 +246,7 @@ impl App {
             fonts: Fonts::load()?,
             worker,
             view: None,
+            captions: None,
             used: Instant::now(),
             resting: false,
             stop: false,
@@ -261,6 +266,7 @@ impl App {
             b's' | b't' if open => self.close(),
             b's' => self.open(false),
             b't' => self.open(true),
+            b'c' => self.toggle_captions(),
             _ => {}
         }
     }
@@ -269,6 +275,7 @@ impl App {
         self.close();
         self.resting = false;
         let mistake = self.reload().err();
+        self.interrupt_captions();
         let selected = (!typing).then(|| self.read(self.primary.clone()));
         if let (Some(Ok(text)), Some(other)) = (&selected, &self.config.other)
             && Language::is_other(text)
@@ -343,6 +350,7 @@ impl App {
     fn reload(&mut self) -> Res<()> {
         let new = Config::load()?;
         if (&new.model, new.threads) != (&self.config.model, self.config.threads) {
+            self.interrupt_captions();
             self.worker.cancel();
             self.worker = Worker::start(new.model.clone(), new.threads)?;
         }
@@ -350,9 +358,18 @@ impl App {
         Ok(())
     }
 
+    /// The panel is about to ask something, which makes the translator drop everything else.
+    fn interrupt_captions(&mut self) {
+        if let Some(c) = &mut self.captions {
+            c.interrupt();
+        }
+    }
+
     fn close(&mut self) {
         let Some(v) = self.view.take() else { return };
-        self.worker.cancel();
+        if v.asked != 0 && !v.answer.done {
+            self.worker.cancel();
+        }
         self.keys.release();
         v.panel_port.destroy();
         v.place.destroy();
@@ -423,6 +440,9 @@ impl App {
         let text = v.field.text.trim();
         if text != v.source {
             v.source = text.into();
+            if let Some(c) = &mut self.captions {
+                c.interrupt();
+            }
             if text.is_empty() {
                 self.worker.cancel();
                 v.asked = 0;
@@ -436,6 +456,9 @@ impl App {
 
     fn answered(&mut self) {
         let answer = self.worker.answer();
+        if self.captions.as_mut().is_some_and(|c| c.answered(&answer)) {
+            return;
+        }
         let Some(v) = self.view.as_mut().filter(|v| v.asked == answer.id && v.until.is_none()) else {
             return;
         };
@@ -525,12 +548,12 @@ impl App {
     /// Draws if there is something new, and returns when to look again.
     fn tick(&mut self) -> Res<Option<Instant>> {
         let now = Instant::now();
-        let mut next = self.keys.next();
+        let mut next = self.keys.next().into_iter().chain(self.tick_captions()?).min();
         if let Some(until) = self.view.as_ref().and_then(|v| v.until) {
             if now >= until {
                 self.close();
             } else {
-                next = Some(until);
+                next = next.into_iter().chain([until]).min();
             }
         }
         if let Some(v) = &self.view {
@@ -547,7 +570,7 @@ impl App {
                     .map(|t| now - age + t);
                 next = next.into_iter().chain(wake).min();
             }
-        } else if !self.resting {
+        } else if self.captions.is_none() && !self.resting {
             let end = self.used + self.config.keep;
             if now >= end {
                 // What was copied would be lost, so the program stays for that, but without the model.
@@ -557,7 +580,7 @@ impl App {
                 next = next.into_iter().chain([end]).min();
             }
         }
-        self.stop |= self.resting && self.held.is_none() && self.view.is_none();
+        self.stop |= self.resting && self.held.is_none() && self.view.is_none() && self.captions.is_none();
         Ok(next)
     }
 
@@ -652,16 +675,7 @@ impl App {
 
         let pixels = |n: f32| ((n + 2.0 * SHADOW) * scale).ceil() as usize;
         let size = (pixels(width), pixels(height));
-        let free = self.frames.iter().position(|f| f.size == size && !f.busy.load(SeqCst));
-        let index = match free {
-            Some(index) => index,
-            None => {
-                self.frames.retain(|f| f.busy.load(SeqCst));
-                self.frames.push(Frame::new(&self.shm, &self.handle, size)?);
-                self.frames.len() - 1
-            }
-        };
-        let frame = &mut self.frames[index];
+        let frame = free_frame(&mut self.frames, &self.shm, &self.handle, size)?;
         let rows = 0..size.1 as i32;
         let mut canvas = Canvas {
             pixels: frame.pixels(),
@@ -669,7 +683,7 @@ impl App {
             rows: rows.clone(),
         };
         canvas.pixels.fill(0);
-        paint_panel(&mut canvas, &colors, scale, width, height);
+        paint_panel(&mut canvas, &colors, scale, [SHADOW, SHADOW, width, height]);
         let (x, mut y) = ((SHADOW + PADDING) * scale, (SHADOW + PADDING) * scale);
         if v.typing {
             let lines = 0..v.field_layout.lines.len();
@@ -755,8 +769,27 @@ impl App {
     }
 }
 
-fn paint_panel(canvas: &mut Canvas, colors: &Colors, scale: f32, width: f32, height: f32) {
-    let [x, y, w, h] = [SHADOW, SHADOW, width, height].map(|n| n * scale);
+/// A picture of the right size that the compositor does not use at the moment.
+fn free_frame<'a>(
+    frames: &'a mut Vec<Frame>,
+    shm: &WlShm,
+    qh: &QueueHandle<App>,
+    size: (usize, usize),
+) -> Res<&'a mut Frame> {
+    let free = frames.iter().position(|f| f.size == size && !f.busy.load(SeqCst));
+    let index = match free {
+        Some(index) => index,
+        None => {
+            frames.retain(|f| f.busy.load(SeqCst));
+            frames.push(Frame::new(shm, qh, size)?);
+            frames.len() - 1
+        }
+    };
+    Ok(&mut frames[index])
+}
+
+fn paint_panel(canvas: &mut Canvas, colors: &Colors, scale: f32, area: [f32; 4]) {
+    let [x, y, w, h] = area.map(|n| n * scale);
     canvas.round(
         [x, y + 4.0 * scale, w, h],
         RADIUS * scale,
@@ -825,19 +858,21 @@ pub fn serve(config: Config, socket: &Path) -> Res<()> {
         let Some(guard) = queue.prepare_read() else { continue };
         let left = next.map(|t| t.saturating_duration_since(Instant::now()) + Duration::from_micros(500));
         let left = left.map(Timespec::try_from).transpose()?;
-        let (wayland, orders, answers) = {
+        let (wayland, orders, answers, heard) = {
             let bell = app.worker.bell();
+            // Without subtitles, the last place only repeats the one before.
+            let speech = app.captions.as_ref().map_or(bell, |c| c.bell());
             let mut all = [
                 PollFd::new(&connection, PollFlags::IN),
                 PollFd::new(&listener, PollFlags::IN),
                 PollFd::new(&bell, PollFlags::IN),
+                PollFd::new(&speech, PollFlags::IN),
             ];
             match poll(&mut all, left.as_ref()) {
                 Ok(_) | Err(rustix::io::Errno::INTR) => {}
                 Err(e) => return Err(e.into()),
             }
-            let [a, b, c] = all.map(|p| !p.revents().is_empty());
-            (a, b, c)
+            all.map(|p| !p.revents().is_empty()).into()
         };
         if wayland {
             match guard.read() {
@@ -851,6 +886,9 @@ pub fn serve(config: Config, socket: &Path) -> Res<()> {
         if answers {
             app.answered();
         }
+        if heard {
+            app.heard();
+        }
         if orders && let Ok((mut stream, _)) = listener.accept() {
             stream.set_nonblocking(false)?;
             stream.set_read_timeout(Some(Duration::from_millis(200)))?;
@@ -863,6 +901,9 @@ pub fn serve(config: Config, socket: &Path) -> Res<()> {
         }
     }
     app.close();
+    if app.captions.is_some() {
+        app.toggle_captions();
+    }
     let _ = queue.flush();
     let _ = std::fs::remove_file(socket);
     Ok(())

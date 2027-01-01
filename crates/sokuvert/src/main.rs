@@ -1,8 +1,10 @@
-//! Translates selected or typed text between Chinese and English, in a small panel next to the pointer.
+//! Translates selected or typed text between Chinese and English in a small panel next to the pointer, and speech in
+//! subtitles.
 
 mod app;
 mod config;
 mod field;
+mod listen;
 mod setup;
 mod text;
 mod worker;
@@ -28,8 +30,10 @@ Translate between Chinese and English, offline.
 
   sokuvert                 Translate the selected text in a panel next to the pointer
   sokuvert type            Open a field and translate while you type
+  sokuvert captions        Show subtitles for what the computer plays. Again to end them
   sokuvert print [TEXT]    Print the translation of TEXT, or of the standard input
   sokuvert setup           Download the translation model (306 MiB)
+  sokuvert setup captions  Download the speech model for subtitles (130 MiB)
   sokuvert stop            End the background program and free its memory
   sokuvert serve           Be the background program. It starts by itself when needed
 
@@ -124,9 +128,11 @@ fn run() -> Res<()> {
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         [] => show(Order::Selection),
         ["type"] => show(Order::Type),
+        ["captions"] => show(Order::Captions),
         ["print", ..] => print(&args[1..]),
         ["setup"] => setup::run(&Config::load()?, false),
         ["setup", "--accept-license"] => setup::run(&Config::load()?, true),
+        ["setup", "captions"] => setup::run_captions(&Config::load()?),
         ["stop"] => send(Order::Stop).map(|_| ()),
         ["serve"] => app::serve(Config::load()?, &socket()?),
         ["-h" | "--help" | "help"] => {

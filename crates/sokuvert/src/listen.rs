@@ -1,0 +1,173 @@
+//! The thread that listens: it takes the sound that the computer plays and writes down what is said.
+
+use crate::Res;
+use rustix::event::{EventfdFlags, PollFd, PollFlags, Timespec, eventfd, poll};
+use rustix::fd::{AsFd, BorrowedFd, OwnedFd};
+use sokuvert_speech::{RATE, Recognizer, Speech};
+use std::io::Read;
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdout, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+/// New sound is looked at this often.
+const STEP: usize = RATE * 2 / 5;
+/// Nothing arrives while no program plays anything. After this long it counts as silence, which ends a sentence.
+const NO_SOUND: Duration = Duration::from_millis(500);
+/// More threads make it only a little faster, and a game needs them too.
+const THREADS: usize = 4;
+
+#[derive(Clone, Default)]
+pub struct News {
+    /// The model is loaded and the sound arrives.
+    pub ready: bool,
+    /// Sentences that are over, since the last look.
+    pub ended: Vec<String>,
+    /// The current sentence so far.
+    pub open: String,
+    pub error: Option<String>,
+}
+
+struct Shared {
+    news: Mutex<News>,
+    bell: OwnedFd,
+    stop: AtomicBool,
+}
+
+impl Shared {
+    fn update(&self, change: impl FnOnce(&mut News)) {
+        change(&mut self.news.lock().unwrap_or_else(PoisonError::into_inner));
+        let _ = rustix::io::write(&self.bell, &1u64.to_ne_bytes());
+    }
+}
+
+/// Listens until it is dropped.
+pub struct Listener(Arc<Shared>);
+
+impl Listener {
+    /// Listens to what `output` plays, or to the usual output of the desktop.
+    pub fn start(model: PathBuf, output: Option<String>) -> Res<Self> {
+        let shared = Arc::new(Shared {
+            news: Mutex::default(),
+            bell: eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK)?,
+            stop: AtomicBool::new(false),
+        });
+        let theirs = shared.clone();
+        std::thread::Builder::new().name("listener".into()).spawn(move || {
+            if let Err(e) = listen(&model, output.as_deref(), &theirs) {
+                theirs.update(|n| n.error = Some(e.to_string()));
+            }
+        })?;
+        Ok(Self(shared))
+    }
+
+    /// Becomes readable when there are news.
+    pub fn bell(&self) -> BorrowedFd<'_> {
+        self.0.bell.as_fd()
+    }
+
+    pub fn news(&self) -> News {
+        let _ = rustix::io::read(&self.0.bell, &mut [0u8; 8]);
+        let mut news = self.0.news.lock().unwrap_or_else(PoisonError::into_inner);
+        let ended = std::mem::take(&mut news.ended);
+        News { ended, ..news.clone() }
+    }
+}
+
+impl Drop for Listener {
+    fn drop(&mut self) {
+        self.0.stop.store(true, SeqCst);
+    }
+}
+
+/// The program that records, which ends together with this.
+struct Recorder(Child, ChildStdout);
+
+impl Recorder {
+    fn start(output: Option<&str>) -> Res<Self> {
+        let mut command = Command::new("pw-record");
+        command
+            .args(["--raw", "--format=s16", "--channels=1", "--latency=100ms"])
+            .arg(format!("--rate={RATE}"))
+            .args(["--properties", "{ stream.capture.sink = true, node.name = sokuvert }"])
+            .args(output.map(|o| format!("--target={o}")))
+            .arg("-")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        // SAFETY: a single system call, which is allowed between fork and exec.
+        unsafe {
+            command.pre_exec(|| {
+                // Without sound it would not notice that nobody reads any more, and stay forever.
+                rustix::process::set_parent_process_death_signal(Some(rustix::process::Signal::TERM))?;
+                Ok(())
+            })
+        };
+        let mut child = command
+            .spawn()
+            .map_err(|e| format!("The sound needs pw-record, which is part of PipeWire: {e}"))?;
+        let out = child.stdout.take().ok_or("pw-record has no output")?;
+        Ok(Self(child, out))
+    }
+
+    /// Waits for the next part of the sound and adds it to `bytes`. False if there is none for a while.
+    fn read(&mut self, bytes: &mut Vec<u8>) -> Res<bool> {
+        let wait = Timespec::try_from(NO_SOUND)?;
+        match poll(&mut [PollFd::new(&self.1, PollFlags::IN)], Some(&wait)) {
+            Ok(0) | Err(rustix::io::Errno::INTR) => return Ok(false),
+            result => result?,
+        };
+        let mut part = [0; 16384];
+        match self.1.read(&mut part)? {
+            0 => Err("The sound of this computer cannot be recorded.".into()),
+            n => {
+                bytes.extend_from_slice(&part[..n]);
+                Ok(true)
+            }
+        }
+    }
+}
+
+impl Drop for Recorder {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn listen(model: &Path, output: Option<&str>, shared: &Shared) -> Res<()> {
+    if !model.exists() {
+        return Err("The speech model is missing. Run: sokuvert setup captions".into());
+    }
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get().div_ceil(2).min(THREADS));
+    let mut recognizer = Recognizer::load(model, threads)?;
+    let (mut recorder, mut speech) = (Recorder::start(output)?, Speech::default());
+    shared.update(|n| n.ready = true);
+    let (mut bytes, mut before) = (Vec::new(), String::new());
+    while !shared.stop.load(SeqCst) {
+        let silent = !recorder.read(&mut bytes)?;
+        if silent {
+            bytes.resize(bytes.len() + STEP * 2, 0);
+        }
+        if bytes.len() < STEP * 2 {
+            continue;
+        }
+        let whole = bytes.len() / 2 * 2;
+        let sound: Vec<f32> = bytes[..whole]
+            .chunks_exact(2)
+            .map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0)
+            .collect();
+        bytes.drain(..whole);
+        let heard = speech.go_on(&sound, |s| recognizer.hear(s))?;
+        if !heard.ended.is_empty() || heard.open != before {
+            before.clone_from(&heard.open);
+            shared.update(|n| {
+                n.ended.extend(heard.ended);
+                n.open = heard.open;
+            });
+        }
+    }
+    Ok(())
+}

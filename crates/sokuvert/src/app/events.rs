@@ -322,6 +322,16 @@ impl Dispatch<ZwlrLayerSurfaceV1, ()> for App {
         _: &QueueHandle<Self>,
     ) {
         let Some(v) = app.view.as_mut().filter(|v| v.layer == *surface) else {
+            if let Some(c) = &mut app.captions {
+                match event {
+                    layer::Event::Configure { serial, width, height } => {
+                        surface.ack_configure(serial);
+                        c.configured(surface, (width, height));
+                    }
+                    layer::Event::Closed => c.closed(surface),
+                    _ => {}
+                }
+            }
             return;
         };
         match event {
@@ -350,11 +360,15 @@ impl Dispatch<WpFractionalScaleV1, ()> for App {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let (Some(v), fractional::Event::PreferredScale { scale }) = (&mut app.view, event)
-            && v.scaling.as_ref() == Some(scaling)
-        {
-            v.scale = scale as f32 / 120.0;
+        let fractional::Event::PreferredScale { scale } = event else {
+            return;
+        };
+        let scale = scale as f32 / 120.0;
+        if let Some(v) = app.view.as_mut().filter(|v| v.scaling.as_ref() == Some(scaling)) {
+            v.scale = scale;
             v.dirty = true;
+        } else if let Some(c) = &mut app.captions {
+            c.scaled(scaling, scale);
         }
     }
 }
@@ -369,12 +383,15 @@ impl Dispatch<WlSurface, ()> for App {
         _: &QueueHandle<Self>,
     ) {
         // Only for desktops that do not report fractional scales.
-        if let (Some(v), wl_surface::Event::PreferredBufferScale { factor }) = (&mut app.view, event)
-            && v.scaling.is_none()
-            && v.cover == *surface
-        {
-            v.scale = factor.max(1) as f32;
+        let wl_surface::Event::PreferredBufferScale { factor } = event else {
+            return;
+        };
+        let scale = factor.max(1) as f32;
+        if let Some(v) = app.view.as_mut().filter(|v| v.scaling.is_none() && v.cover == *surface) {
+            v.scale = scale;
             v.dirty = true;
+        } else if let Some(c) = &mut app.captions {
+            c.scaled_whole(surface, scale);
         }
     }
 }
@@ -384,14 +401,15 @@ impl Dispatch<WlCallback, ObjectId> for App {
         app: &mut Self,
         _: &WlCallback,
         event: wl_callback::Event,
-        cover: &ObjectId,
+        surface: &ObjectId,
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let (Some(v), wl_callback::Event::Done { .. }) = (&mut app.view, event)
-            && v.cover.id() == *cover
-        {
+        let wl_callback::Event::Done { .. } = event else { return };
+        if let Some(v) = app.view.as_mut().filter(|v| v.cover.id() == *surface) {
             v.waiting = false;
+        } else if let Some(c) = &mut app.captions {
+            c.drawn(surface);
         }
     }
 }

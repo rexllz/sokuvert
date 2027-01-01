@@ -15,6 +15,7 @@ memmap2 = "0.9"
 rustix = { version = "1", features = ["event", "fs", "mm", "pipe", "process", "time"] }
 sha2 = { version = "0.10", default-features = false }
 sokuvert-engine = { path = "../sokuvert-engine" }
+sokuvert-speech = { path = "../sokuvert-speech" }
 swash = "0.2"
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
