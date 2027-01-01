@@ -1,0 +1,142 @@
+//! Translates selected or typed text between Chinese and English, in a small panel next to the pointer.
+
+mod app;
+mod config;
+mod field;
+mod setup;
+mod text;
+mod worker;
+
+use app::Order;
+use config::Config;
+use sokuvert_engine::{Language, Translator};
+use std::io::{IsTerminal, Read, Write};
+use std::os::unix::{net::UnixStream, process::CommandExt};
+use std::process::{Command, ExitCode, Stdio};
+use std::{env, ops::ControlFlow, path::PathBuf, thread::sleep, time::Duration};
+
+pub type Res<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
+const HELP: &str = "\
+Translate between Chinese and English, offline.
+
+  sokuvert                 Translate the selected text in a panel next to the pointer
+  sokuvert type            Open a field and translate while you type
+  sokuvert print [TEXT]    Print the translation of TEXT, or of the standard input
+  sokuvert setup           Download the translation model (306 MiB)
+  sokuvert stop            End the background program and free its memory
+  sokuvert serve           Be the background program. It starts by itself when needed
+
+In the panel: click the text to copy it, click elsewhere or press Esc to close.
+";
+
+fn socket() -> Res<PathBuf> {
+    Ok(PathBuf::from(env::var_os("XDG_RUNTIME_DIR").ok_or("XDG_RUNTIME_DIR is not set")?).join("sokuvert.sock"))
+}
+
+/// Hands an order to the background program. False if there is none.
+fn send(order: Order) -> Res<bool> {
+    match UnixStream::connect(socket()?) {
+        Ok(mut stream) => {
+            stream.write_all(&[order as u8])?;
+            Ok(true)
+        }
+        Err(e)
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+            ) =>
+        {
+            Ok(false)
+        }
+        Err(e) => Err(format!("cannot reach the background program: {e}").into()),
+    }
+}
+
+fn show(order: Order) -> Res<()> {
+    if send(order)? {
+        return Ok(());
+    }
+    Config::load()?; // A mistake in the settings is reported here, where it can be seen.
+    let mut serve = Command::new(env::current_exe()?);
+    serve
+        .arg("serve")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0);
+    let mut serve = serve.spawn()?;
+    for _ in 0..1000 {
+        if send(order)? {
+            return Ok(());
+        }
+        if let Some(status) = serve.try_wait()? {
+            return Err(format!("the background program ended with {status}. Run `sokuvert serve` to see why.").into());
+        }
+        sleep(Duration::from_millis(2));
+    }
+    Err("the background program does not answer".into())
+}
+
+fn print(words: &[String]) -> Res<()> {
+    let config = Config::load()?;
+    let mut text = words.join(" ");
+    if words.is_empty() {
+        if std::io::stdin().is_terminal() {
+            return Err("give the text to translate, or pipe it in".into());
+        }
+        std::io::stdin().read_to_string(&mut text)?;
+    }
+    if Language::is_other(&text) {
+        return Err("this is neither Chinese nor English".into());
+    }
+    if !config.model.exists() {
+        return Err("the model is missing. Run: sokuvert setup".into());
+    }
+    let mut out = std::io::stdout().lock();
+    let mut failed = None;
+    Translator::load(&config.model, config.threads)?.translate(&text, Language::to_read(&text), |part| {
+        match out.write_all(part.as_bytes()).and_then(|()| out.flush()) {
+            Ok(()) => ControlFlow::Continue(()),
+            Err(e) => {
+                failed = Some(e);
+                ControlFlow::Break(())
+            }
+        }
+    })?;
+    match failed {
+        Some(e) => Err(e.into()),
+        None => Ok(writeln!(out)?),
+    }
+}
+
+fn run() -> Res<()> {
+    let args: Vec<String> = env::args().skip(1).collect();
+    match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+        [] => show(Order::Selection),
+        ["type"] => show(Order::Type),
+        ["print", ..] => print(&args[1..]),
+        ["setup"] => setup::run(&Config::load()?),
+        ["stop"] => send(Order::Stop).map(|_| ()),
+        ["serve"] => app::serve(Config::load()?, &socket()?),
+        ["-h" | "--help" | "help"] => {
+            print!("{HELP}");
+            Ok(())
+        }
+        ["-V" | "--version"] => {
+            println!("sokuvert {}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
+        _ => Err(format!("unknown command: {}\n\n{HELP}", args.join(" ")).into()),
+    }
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("sokuvert: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}

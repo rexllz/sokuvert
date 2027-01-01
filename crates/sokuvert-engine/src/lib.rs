@@ -47,6 +47,20 @@ impl Language {
             Self::Chinese
         }
     }
+
+    /// Whether `text` is mostly in a script of another language, such as Japanese, Korean or Russian. The model knows
+    /// only Chinese and English, and would make something up.
+    pub fn is_other(text: &str) -> bool {
+        let (mut ours, mut other) = (0, 0);
+        for c in text.chars().filter(|c| c.is_alphabetic()) {
+            match c {
+                '\u{0}'..='\u{24f}' | '\u{3400}'..='\u{9fff}' | '\u{20000}'..='\u{3ffff}' => ours += 1,
+                _ => other += 1,
+            }
+        }
+        // Japanese mixes its own letters with Chinese characters, so a third is enough.
+        other * 2 > ours
+    }
 }
 
 /// How a translation went.
@@ -92,7 +106,11 @@ impl Translator {
         // SAFETY: the file is a download that nothing changes in place. Updates replace it.
         let file = Arc::new(unsafe { Mmap::map(&file)? });
         let g = gguf::Gguf::parse(&file)?;
-        let threads = threads.unwrap_or_else(cpu::cores);
+        // The speed of the memory is the limit, and three quarters of the cores reach it. The rest stay free for the desktop.
+        let threads = threads.unwrap_or_else(|| {
+            let cores = cpu::cores();
+            cores - cores / 4
+        });
         let (model, words) = std::thread::scope(|scope| {
             let words = scope.spawn(|| Words::load(&g));
             let model = Model::load(file.clone(), &g, threads, level);
@@ -260,6 +278,21 @@ mod tests {
         }
         for text in ["Nanosuit", "The word 剑 means sword in Chinese", "42", ""] {
             assert_eq!(Language::to_read(text), Language::Chinese, "{text}");
+        }
+    }
+
+    #[test]
+    fn notices_other_languages() {
+        for text in [
+            "日本語のテキストです",
+            "한국어",
+            "Привет, мир",
+            "この剣はどこで買えますか",
+        ] {
+            assert!(Language::is_other(text), "{text}");
+        }
+        for text in ["café naïve", "“の” is a Japanese letter", "这把剑叫 Ω", "42!", "𠮷野家"] {
+            assert!(!Language::is_other(text), "{text}");
         }
     }
 

@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 /// Most words that go through the network at once.
-pub const BATCH: usize = 64;
+pub const BATCH: usize = 128;
 /// Room for remembered words grows by this many.
 const CHUNK: usize = 128;
 
