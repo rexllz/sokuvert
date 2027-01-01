@@ -127,4 +127,4 @@ model = /data/models/hy-mt3-1.8b-2bit.gguf
 | “The speech model is missing.” | 运行 `sokuvert setup captions`。 |
 | “The model is missing.” | 运行 `sokuvert setup`。 |
 | 小窗一打开就关掉 | 给快捷键加上 `repeat=false`，或你的桌面里同样作用的选项。 |
-| 很短的法语或德语译得很差 | 运行 `sokuvert set languages fr de`。 |
+| 一到三个词原样返回，没有翻译 | 被当成了别的语言。多选一个词，或运行 `sokuvert print --to fr "文字"`。 |

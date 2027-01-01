@@ -2,7 +2,7 @@
 
 use crate::shortcuts::{self, Choice, Shortcut};
 use crate::{Res, text::Color};
-use sokuvert_engine::{Language, Source};
+use sokuvert_engine::{FEW, Language, MANY, Source};
 use std::{env, path::PathBuf, time::Duration};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -84,6 +84,13 @@ pub fn usual() -> Language {
         .unwrap_or(Language::English)
 }
 
+/// Where a text comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Origin {
+    Selection,
+    Field,
+}
+
 /// The two languages to translate into. Without a wish for the second one it is English, or Chinese for English.
 pub fn readers(first: Language, second: Option<Language>) -> [Language; 2] {
     let usual = if first == Language::English {
@@ -163,14 +170,22 @@ impl Config {
     }
 
     /// What to translate `text` into.
-    pub fn target(&self, text: &str) -> Language {
-        Language::target(Language::of(text, &self.languages), self.into)
+    pub fn target(&self, text: &str, from: Origin) -> Language {
+        // For most readers English is the best guess for a few words in Latin letters, but not for those who know it. They
+        // select other languages, and type their own.
+        let enough = match (self.into[0], from) {
+            (Language::English, Origin::Selection) => 1,
+            (Language::English, Origin::Field) => FEW,
+            _ => MANY,
+        };
+        let expected = [&self.languages[..], &self.into].concat();
+        Language::target(Language::of(text, &expected, enough), self.into)
     }
 
     /// What to translate something into that was said. `language` is its code if it is neither Chinese nor English.
     pub fn target_of_speech(&self, text: &str, language: Option<&str>) -> Language {
         let other = language.and_then(Language::from_code);
-        let from = other.unwrap_or(match Language::of(text, &[]) {
+        let from = other.unwrap_or(match Language::of(text, &[], MANY) {
             Source::Known(Language::Chinese) => Language::Chinese,
             _ => Language::English, // The quick speech model knows only these two, whatever its words look like.
         });
@@ -306,11 +321,28 @@ mod tests {
             ("この店はどこですか", Chinese),
             ("ร้านนี้อยู่ที่ไหน", Chinese),
         ] {
-            assert_eq!(c.target(text), to, "{text}");
+            assert_eq!(c.target(text, Origin::Selection), to, "{text}");
         }
-        c.read("into = en fr\nlanguages = fr").unwrap();
-        assert_eq!(c.target("Où est ce magasin ?"), English);
-        assert_eq!(c.target("Where is this shop?"), French);
+        c.read("into = en fr").unwrap();
+        assert_eq!(c.target("Où est ce magasin ?", Origin::Field), English);
+        assert_eq!(c.target("Where is this shop?", Origin::Field), French);
+        // Those who read English want to see it for a few foreign words too, and may type it a few words at a time.
+        c.read("into = en").unwrap();
+        for (text, selected, typed) in [
+            ("Wo ist der nächste Bahnhof?", English, English),
+            ("Bahnhof", English, Chinese),
+            ("Guten Morgen", English, Chinese),
+            ("Dov'è la stazione?", English, English),
+            ("Where is this shop?", Chinese, Chinese),
+            ("42", Chinese, Chinese),
+        ] {
+            let both = [Origin::Selection, Origin::Field].map(|f| c.target(text, f));
+            assert_eq!(both, [selected, typed], "{text}");
+        }
+        // Their own language is known in short texts without a setting.
+        c.read("into = de").unwrap();
+        assert_eq!(c.target("Wo ist der Bahnhof?", Origin::Selection), English);
+        assert_eq!(c.target("Where is the station?", Origin::Selection), German);
     }
 
     #[test]

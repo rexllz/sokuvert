@@ -1,6 +1,9 @@
 //! Measures how long translations take on this computer, for a look at its speed and for reports.
 
-use crate::{Res, config::Config};
+use crate::{
+    Res,
+    config::{Config, Origin},
+};
 use sokuvert_engine::Translator;
 use std::ops::ControlFlow;
 use std::time::{Duration, Instant};
@@ -55,7 +58,7 @@ pub fn run(config: &Config) -> Res<()> {
     let start = Instant::now();
     let mut t = Translator::load(&config.model, config.threads)?;
     let loaded = start.elapsed();
-    let to = config.target(PAGE);
+    let to = config.target(PAGE, Origin::Selection);
     println!(
         "sokuvert {}, {}, {} threads, English into {}",
         env!("CARGO_PKG_VERSION"),

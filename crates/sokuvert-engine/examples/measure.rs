@@ -1,7 +1,7 @@
 //! Translates the parts of a text file, separated by lines with `===`, and prints how long each took.
 //! Usage: cargo run --release --example measure -- MODEL FILE [THREADS]
 
-use sokuvert_engine::{Language, Res, Translator};
+use sokuvert_engine::{Language, MANY, Res, Translator};
 use std::{ops::ControlFlow, path::Path, time::Instant};
 
 fn main() -> Res<()> {
@@ -21,7 +21,7 @@ fn main() -> Res<()> {
     );
     for text in std::fs::read_to_string(file)?.split("\n===\n") {
         let mut out = String::new();
-        let to = Language::target(Language::of(text, &[]), [Language::Chinese, Language::English]);
+        let to = Language::target(Language::of(text, &[], MANY), [Language::Chinese, Language::English]);
         let r = t.translate(text, to, |part| {
             out += part;
             ControlFlow::Continue(())

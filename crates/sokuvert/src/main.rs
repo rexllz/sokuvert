@@ -13,7 +13,7 @@ mod text;
 mod worker;
 
 use app::Order;
-use config::Config;
+use config::{Config, Origin};
 use sokuvert_engine::{Language, Translator};
 use std::io::{IsTerminal, Read, Write};
 use std::os::unix::{net::UnixStream, process::CommandExt};
@@ -167,7 +167,7 @@ fn print(words: &[&str], to: Option<&str>) -> Res<()> {
     }
     let to = match to {
         Some(code) => config::read_readers([code])?[0],
-        None => config.target(&text),
+        None => config.target(&text, Origin::Selection),
     };
     let model = &config.model;
     if !model.exists() {

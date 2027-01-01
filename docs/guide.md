@@ -149,4 +149,4 @@ model = /data/models/hy-mt3-1.8b-2bit.gguf
 | "The speech model is missing." | Run `sokuvert setup captions`. |
 | "The model is missing." | Run `sokuvert setup`. |
 | The panel opens and closes at once | Add `repeat=false` to the shortcut, or what your compositor calls it. |
-| A short French or German text comes out badly | Run `sokuvert set languages fr de`. |
+| One to three words come back unchanged | They were taken for another language. Select a word more, or run `sokuvert print --to fr "the words"`. |

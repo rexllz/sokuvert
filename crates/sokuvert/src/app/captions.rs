@@ -360,7 +360,7 @@ impl App {
         };
         let most = WIDEST.min(screen * 0.8);
         // The marks look right for the language that is shown, which is the other one than what is spoken.
-        let language = match Language::of(&text, &[]) {
+        let language = match Language::of(&text, &[], MANY) {
             Source::Known(l) => l,
             Source::Other => Language::English,
         };

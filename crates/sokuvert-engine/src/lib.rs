@@ -19,7 +19,7 @@ use model::{BATCH, Memory, Model, Part};
 use std::{fs::File, ops::ControlFlow, path::Path, sync::Arc, time::Duration, time::Instant};
 use words::Words;
 
-pub use language::{Language, Source};
+pub use language::{FEW, Language, MANY, Source};
 
 pub type Error = Box<dyn std::error::Error + Send + Sync>;
 pub type Res<T> = Result<T, Error>;
@@ -398,7 +398,7 @@ mod tests {
 
     fn all(t: &mut Translator, text: &str) -> (String, Report) {
         let mut out = String::new();
-        let to = Language::target(Language::of(text, &[]), [Language::Chinese, Language::English]);
+        let to = Language::target(Language::of(text, &[], MANY), [Language::Chinese, Language::English]);
         let report = t.translate(text, to, |part| {
             out += part;
             ControlFlow::Continue(())

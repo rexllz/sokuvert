@@ -24,9 +24,9 @@ pub enum Language {
 use Language::*;
 
 /// With fewer words than this, letters alone do not tell French from English. Accents still can.
-const FEW: usize = 4;
+pub const FEW: usize = 4;
 /// From this many words on, the guess is good enough to report a language that nobody asked for.
-const MANY: usize = 8;
+pub const MANY: usize = 8;
 
 /// Characters that are written like this only in Japan: in the first level of JIS X 0208, but in neither GB 2312 nor Big5.
 const JAPANESE_ONLY: &str = "\
@@ -101,8 +101,8 @@ impl Language {
     }
 
     /// The language of `text`. Most scripts belong to one language. Among the languages with Latin letters, those in
-    /// `expected` are found in shorter texts, and when in doubt it is English.
-    pub fn of(text: &str, expected: &[Self]) -> Source {
+    /// `expected` are found in shorter texts. Others need the number of words in `enough`, and with fewer it is English.
+    pub fn of(text: &str, expected: &[Self], enough: usize) -> Source {
         let (mut latin, mut chinese, mut kana, mut others, mut unknown) = (0, 0, 0, [0; 4], 0);
         for c in text.chars().filter(|c| c.is_alphabetic()) {
             match c {
@@ -151,8 +151,10 @@ impl Language {
                 1
             } else if expected.contains(&guess) {
                 FEW
+            } else if accents {
+                enough.min(FEW)
             } else {
-                MANY
+                enough
             };
         Source::Known(if sure { guess } else { English })
     }
@@ -185,7 +187,7 @@ mod tests {
     use super::*;
 
     fn of(text: &str) -> Source {
-        Language::of(text, &[])
+        Language::of(text, &[], MANY)
     }
 
     #[test]
@@ -234,14 +236,22 @@ mod tests {
         assert_eq!(of(french), Source::Known(French));
         assert_eq!(of("la partie pendant un combat"), Source::Known(English));
         assert_eq!(
-            Language::of("la partie pendant un combat", &[French]),
+            Language::of("la partie pendant un combat", &[French], MANY),
             Source::Known(French)
         );
         assert_eq!(
-            Language::of("Nanosuit", &[French, Spanish, German]),
+            Language::of("Nanosuit", &[French, Spanish, German], MANY),
             Source::Known(English)
         );
-        assert_eq!(Language::of("¿Dónde está?", &[Spanish]), Source::Known(Spanish));
+        assert_eq!(Language::of("¿Dónde está?", &[Spanish], MANY), Source::Known(Spanish));
+        for (text, enough, language) in [
+            ("Wo ist der Bahnhof?", FEW, German),
+            ("Guten Morgen", FEW, English),
+            ("Guten Morgen", 1, German),
+            ("42", 1, English),
+        ] {
+            assert_eq!(Language::of(text, &[], enough), Source::Known(language), "{text}");
+        }
     }
 
     #[test]

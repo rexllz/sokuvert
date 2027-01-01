@@ -65,7 +65,8 @@ fn is_foreign(text: &str, config: &Config) -> bool {
     if text.is_ascii() && !text.contains(char::is_whitespace) && !inside.chars().all(plain) {
         return false;
     }
-    Language::of(text, &config.languages) != Source::Known(config.into[0])
+    // As strict as for typed text, because an icon next to the own language disturbs more than a missing one.
+    config.target(text, Origin::Field) == config.into[0]
 }
 
 /// Left and top edge of the icon next to the pointer. It is above on the right, because menus open below, unless there
@@ -344,7 +345,8 @@ mod tests {
             assert!(!is_foreign(text, &c), "{text}");
         }
         c.into = [Language::English, Language::Chinese];
-        assert!(is_foreign("猫", &c) && !is_foreign("Where is this shop?", &c));
+        assert!(is_foreign("猫", &c) && is_foreign("Wo ist der nächste Bahnhof?", &c));
+        assert!(!is_foreign("Where is this shop?", &c) && !is_foreign("shop", &c));
     }
 
     #[test]

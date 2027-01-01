@@ -10,7 +10,7 @@ mod events;
 mod icon;
 
 use crate::Res;
-use crate::config::{Colors, Config};
+use crate::config::{Colors, Config, Origin};
 use crate::field::{Field, Move};
 use crate::text::{Canvas, Color, Fonts, Layout};
 use crate::worker::{Answer, Worker};
@@ -23,7 +23,7 @@ use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fd::AsFd;
 use rustix::fs::{MemfdFlags, ftruncate, memfd_create};
 use rustix::pipe::{PipeFlags, pipe_with};
-use sokuvert_engine::{Language, Source};
+use sokuvert_engine::{Language, MANY, Source};
 use std::collections::HashMap;
 use std::io::Read;
 use std::os::unix::net::UnixListener;
@@ -450,7 +450,9 @@ impl App {
         match selected {
             Ok(text) if !text.trim().is_empty() => {
                 v.source = text.trim().replace("\r\n", "\n");
-                v.asked = self.worker.ask(v.source.clone(), self.config.target(&v.source));
+                v.asked = self
+                    .worker
+                    .ask(v.source.clone(), self.config.target(&v.source, Origin::Selection));
             }
             Ok(_) => v.note = Some("Select some text first.".into()),
             Err(e) => v.note = Some(format!("The selected text could not be read: {e}")),
@@ -584,7 +586,7 @@ impl App {
                 v.shown.clear();
                 v.note = None;
             } else {
-                v.asked = self.worker.ask(text.into(), self.config.target(text));
+                v.asked = self.worker.ask(text.into(), self.config.target(text, Origin::Field));
             }
         }
     }
@@ -751,9 +753,10 @@ impl App {
         };
         let scale = v.scale;
         let most = if v.typing { FIELD_WIDTH } else { TEXT_WIDTH }.min(screen_width - 2.0 * (EDGE + PADDING));
-        let source = Language::of(&v.source, &self.config.languages);
+        let from = if v.typing { Origin::Field } else { Origin::Selection };
+        let source = Language::of(&v.source, &self.config.languages, MANY); // For the shape of the letters only.
         let to = match v.note {
-            None => Language::target(source, self.config.into),
+            None => self.config.target(&v.source, from),
             Some(_) => Language::English,
         };
         let (text, color) = match (&v.note, v.shown.is_empty()) {
