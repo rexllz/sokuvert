@@ -470,7 +470,6 @@ impl Dispatch<ExtDataControlSourceV1, ()> for App {
             source::Event::Cancelled => {
                 source.destroy();
                 app.held = None;
-                app.used = Instant::now();
             }
             _ => {}
         }

@@ -175,6 +175,8 @@ pub struct App {
     worker: Worker,
     view: Option<View>,
     used: Instant,
+    /// The model was not used for a while and is not in memory.
+    resting: bool,
     stop: bool,
 }
 
@@ -241,6 +243,7 @@ impl App {
             worker,
             view: None,
             used: Instant::now(),
+            resting: false,
             stop: false,
             dark,
             config,
@@ -264,6 +267,7 @@ impl App {
 
     fn open(&mut self, typing: bool) {
         self.close();
+        self.resting = false;
         let mistake = self.reload().err();
         let selected = (!typing).then(|| self.read(self.primary.clone()));
         if let (Some(Ok(text)), Some(other)) = (&selected, &self.config.other)
@@ -457,7 +461,7 @@ impl App {
             return self.close();
         }
         if !v.answer.done {
-            v.copy_when_done = true;
+            (v.copy_when_done, v.dirty) = (true, true);
             return;
         }
         let text: Arc<str> = v.answer.text.as_str().into();
@@ -543,12 +547,17 @@ impl App {
                     .map(|t| now - age + t);
                 next = next.into_iter().chain(wake).min();
             }
-        } else if self.held.is_none() {
-            // Nobody needs the model now. What was copied would be lost, so the program stays while it holds that.
+        } else if !self.resting {
             let end = self.used + self.config.keep;
-            self.stop |= now >= end;
-            next = next.into_iter().chain([end]).min();
+            if now >= end {
+                // What was copied would be lost, so the program stays for that, but without the model.
+                self.resting = true;
+                self.worker.rest();
+            } else {
+                next = next.into_iter().chain([end]).min();
+            }
         }
+        self.stop |= self.resting && self.held.is_none() && self.view.is_none();
         Ok(next)
     }
 
@@ -573,7 +582,7 @@ impl App {
             .arrange(text, size * scale, most * scale, to_chinese && v.note.is_none());
         let hint = match (v.until, v.typing) {
             (Some(_), _) => "Copied",
-            (None, true) if v.copy_when_done => "Copies when it is done",
+            (None, _) if v.copy_when_done => "Copies when it is done",
             (None, true) => "Enter copies · Esc closes",
             (None, false) if v.note.is_some() => "",
             (None, false) => "Click to copy",

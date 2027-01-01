@@ -82,8 +82,8 @@ In the panel:
 <p align="center"><img src="docs/typing.png" alt="A Chinese sentence in the typing field with its English translation below" width="640"></p>
 
 The first use starts a background program that keeps the model in memory. It
-ends by itself after 15 minutes without use, unless the clipboard still holds a
-translation from it.
+ends by itself after 15 minutes without use. If the clipboard still holds a
+translation from it, it only frees the model and ends once you copy something else.
 
 ## What to expect
 
