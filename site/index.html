@@ -29,6 +29,7 @@
   <a class="brand" href="index.html"><img src="logo.svg" alt="" width="40" height="40">sokuvert</a>
   <nav>
     <a href="#speed">Speed</a>
+    <a href="#model">Model</a>
     <a href="#languages">Languages</a>
     <a href="#subtitles">Subtitles</a>
     <a href="#details">Details</a>
@@ -83,13 +84,31 @@
       <div><dt>a paragraph, 71 words</dt><dd>0.67 s</dd></div>
       <div><dt>a page, 290 words</dt><dd>0.93 s</dd></div>
     </dl>
+    <p class="soft">Measured on a laptop with a Ryzen 9 9955HX, English into Chinese. <a href="https://github.com/rexllz/sokuvert#how-fast-it-is">Older processors</a> need somewhat longer, and <code>sokuvert bench</code> measures yours.</p>
+  </section>
+  <section id="model">
+    <h2>The model: <span class="whole">Hy-MT3</span> by Tencent</h2>
+    <p>It was trained for translating and has 1.8 billion parameters. AngelSlim reduced each of its weights to one of four values, so it takes 573 MiB, about a sixth of its size at the usual 16 bits. That is why it fits on a laptop without a graphics card.</p>
     <div class="cards">
-      <div><h3>An engine for one model</h3><p>Written in Rust from scratch, without a general framework. It has its own code for AVX-512, AVX-VNNI and AVX2 and picks the fastest by itself.</p></div>
+      <div><h3>One model for every language</h3><p>It reads more than 60 languages and writes 14. There is nothing to add for another one.</p></div>
+      <div><h3>Your choice of size</h3><p>Versions of the same model with 1.25, 4, 6 or 8 bits per weight work too. The smallest is faster for single sentences but gets more idioms wrong. The larger ones are slower.</p></div>
+      <div><h3>X-ASR, for subtitles</h3><p>Writes down Chinese and English while people speak.</p></div>
+      <div><h3>SenseVoice Small, for subtitles</h3><p>By FunASR, Alibaba Group. It takes over for Japanese and Korean and helps to tell which language is spoken.</p></div>
+    </div>
+    <p class="soft">Sokuvert is not affiliated with Tencent or Alibaba. The models are downloaded separately and have <a href="https://github.com/rexllz/sokuvert#license">their own licenses</a>.</p>
+  </section>
+  <section id="engine">
+    <h2>The engine: Rust, written for this one model</h2>
+    <p>Written in Rust from scratch, without a general framework. Knowing the model in advance, every step can be fitted to it.</p>
+    <div class="cards">
+      <div><h3>Code for your processor</h3><p>It has its own code for AVX-512, AVX-VNNI and AVX2 and picks the fastest by itself. With AVX-512, 2,300 words take 4.0 seconds, with AVX2 6.7.</p></div>
+      <div><h3>Fewer trips to memory</h3><p>Each word means reading about 440 MB of weights, and memory is the slow part. So the weights lie in the order in which they are read, and several words share one trip.</p></div>
+      <div><h3>A rough look first</h3><p>The next word is one of 120,818. All are compared roughly, and only the best 256 exactly. In a test with 5,800 words of four languages, the right one was always among the first 126.</p></div>
       <div><h3>Typing costs only the change</h3><p>Text that stayed the same is not read again. The last translation helps to guess the next words, and a wrong guess never changes the result.</p></div>
       <div><h3>Long texts go eight at a time</h3><p>2,300 words take about 4 seconds, and the first ones still appear at once.</p></div>
       <div><h3>Quick even from a standstill</h3><p>If the program is not running yet, the first words take 0.13 seconds. It does not have to start with your computer.</p></div>
     </div>
-    <p class="soft">Measured on a laptop with a Ryzen 9 9955HX, English into Chinese. <a href="https://github.com/rexllz/sokuvert#how-fast-it-is">Older processors</a> need somewhat longer, and <code>sokuvert bench</code> measures yours.</p>
+    <p class="soft"><a href="https://github.com/rexllz/sokuvert/blob/main/docs/engine.md">How the engine works ↗</a></p>
   </section>
 
   <section id="offline">

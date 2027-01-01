@@ -218,6 +218,13 @@ The first words appear long before that: 17 ms after the shortcut for a short te
 program has to start first, it takes 125 ms. Subtitles are renewed every half second. Recognizing the speech
 takes about 0.05 s of that, and translating a sentence about 0.1 s.
 
+Two things make this possible:
+
+- **A small model.** Hy-MT3 by Tencent was trained for translating and has 1.8 billion parameters. AngelSlim reduced each
+  of its weights to one of four values, so it takes 573 MiB, about a sixth of its size at the usual 16 bits.
+- **A Rust engine written for this one model.** It has its own code for each kind of processor above, reads the weights in
+  the order in which they lie in memory, and lets several words share one trip through them.
+
 `sokuvert bench` measures your computer. What counts most is how fast the processor can read its memory.
 [How the engine works](docs/engine.md) explains why.
 
