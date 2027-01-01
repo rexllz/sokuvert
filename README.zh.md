@@ -28,22 +28,27 @@
 - 支持 `zwlr_layer_shell_v1`、`ext_data_control_v1` 和 `wp_viewporter` 的 Wayland 桌面。已在 niri 26.04 上测试。GNOME 没有 layer shell，用不了。
 - 支持 AVX2 或更新指令集的 x86-64 处理器。其他处理器也能运行，但比较慢。
 - 运行时 500 MB 空闲内存，470 MB 硬盘空间。
-- 较新的稳定版 Rust、`libxkbcommon`、`fontconfig`、`curl`，以及一款中文字体，例如思源黑体。
+- `libxkbcommon`、`fontconfig`、`curl`，以及一款中文字体，例如思源黑体。
+
+从[最新版本](https://github.com/rexllz/sokuvert/releases/latest)下载 `sokuvert-版本-linux-x86_64.tar.gz`。glibc 2.35 或更新的系统都能运行，例如 Ubuntu 22.04。然后：
 
 ```sh
-cargo install --locked --git https://github.com/rexllz/sokuvert sokuvert
+tar -xzf sokuvert-*-linux-x86_64.tar.gz
+install -Dm755 sokuvert-*-linux-x86_64/sokuvert ~/.local/bin/sokuvert
 sokuvert setup
 sokuvert print "この店はどこですか。"
 ```
 
 `setup` 会下载模型，并把桌面的语言当作你的语言。桌面是中文时，最后一条命令应该输出 `这家店在哪里？`。桌面是英文但想看中文，就运行 `sokuvert language zh`。`sokuvert status` 会列出装好了什么，以及你的桌面能不能显示小窗。
 
+如果终端找不到 `sokuvert`，就把 `~/.local/bin` 加入 `PATH`。也可以用较新的稳定版 Rust 自己编译：`cargo install --locked --git https://github.com/rexllz/sokuvert sokuvert`。
+
 完全卸载：
 
 ```sh
 sokuvert stop
-cargo uninstall sokuvert
-rm -r ~/.local/share/sokuvert
+rm ~/.local/bin/sokuvert        # 自己编译的用：cargo uninstall sokuvert
+rm -r ~/.local/share/sokuvert   # 模型和语言设置
 ```
 
 ## 使用
@@ -55,7 +60,7 @@ Alt+T repeat=false { spawn "sokuvert"; }
 Alt+Shift+T repeat=false { spawn "sokuvert" "type"; }
 ```
 
-如果桌面找不到命令，就写完整路径，通常是 `~/.cargo/bin/sokuvert`。同一个快捷键也用来关闭小窗，所以 `repeat=false` 不能省。
+如果桌面找不到命令，就写完整路径，例如 `/home/you/.local/bin/sokuvert`。同一个快捷键也用来关闭小窗，所以 `repeat=false` 不能省。
 
 `Alt+T` 翻译选中的文字。`Alt+Shift+T` 打开输入框，边打字边翻译：
 
@@ -101,18 +106,19 @@ sokuvert setup captions
 
 ## 速度
 
-在一台 Ryzen 9 9955HX 笔记本上测得，12 个线程，没有用显卡：
+在一台 Ryzen 9 9955HX 笔记本上测得，12 个线程，没有用显卡。右列是同一台电脑不用 AVX-512 的结果，很多处理器没有这个指令集。
 
-| | 时间 |
-| --- | --- |
-| 从按下快捷键到出现第一批译文 | 15 毫秒 |
-| 同上，但后台程序还没启动 | 135 毫秒 |
-| 4 个词的问句，全部译完 | 30 毫秒 |
-| 82 个词的段落，全部译完 | 0.5 秒 |
-| 四句话的日语段落，全部译完 | 0.3 秒 |
-| 2300 个词的长文，全部译完 | 3.8 秒 |
+| 全部译完 | AVX-512 | AVX2 |
+| --- | --- | --- |
+| 一个词 | 11 毫秒 | 15 毫秒 |
+| 13 个词的句子 | 0.09 秒 | 0.12 秒 |
+| 71 个词的段落 | 0.44 秒 | 0.58 秒 |
+| 290 个词的一页 | 0.78 秒 | 1.4 秒 |
+| 2300 个词 | 3.5 秒 | 8.8 秒 |
 
-实际速度主要取决于处理器读内存有多快。原因和自己测量的方法见[引擎说明（英文）](docs/engine.md)。
+第一批译文出现得更早：短文字在按下快捷键后 15 毫秒，一页文字 70 毫秒。后台程序还没启动时是 135 毫秒。字幕每半秒更新一次，其中识别约 0.05 秒，翻译一句约 0.1 秒。
+
+`sokuvert bench` 可以测你自己的电脑。速度主要取决于处理器读内存有多快，原因见[引擎说明（英文）](docs/engine.md)。
 
 后台程序约占 340 MB 内存，翻译长文时最多约 680 MB，15 分钟不用就自动退出。开着字幕时，大约占用一到两个处理器核心和 800 MB 内存。
 
@@ -122,8 +128,10 @@ sokuvert setup captions
 
 ## 许可
 
-代码使用 [MIT 许可](LICENSE)。
+Copyright (c) 2026 rexllz。代码使用 [MIT 许可](LICENSE)。
 
 模型都不在这个仓库里，各有自己的许可。翻译模型是腾讯的 [Hy-MT3 1.8B](https://huggingface.co/tencent/Hy-MT3-1.8B)，用的是 AngelSlim 制作的[每个权重 1.25 位的版本](https://huggingface.co/AngelSlim/Hy-MT3-1.8B-1.25bit-GGUF)，采用 Apache License 2.0。本项目与腾讯没有关联。
 
 字幕使用 [X-ASR](https://github.com/Gilgamesh-J/X-ASR)，由 [k2-fsa](https://github.com/k2-fsa/sherpa-onnx) 转换格式，采用 Apache License 2.0。日语和韩语字幕使用阿里巴巴 FunASR 的 [SenseVoice Small](https://github.com/FunAudioLLM/SenseVoice)，同样由 k2-fsa 转换格式，采用 [FunASR Model License](https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE)。
+
+如果你的项目基于它，请注明：`Based on [sokuvert](https://github.com/rexllz/sokuvert) by rexllz`

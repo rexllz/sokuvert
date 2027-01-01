@@ -37,11 +37,15 @@ You need:
   `wp_viewporter`. Tested on niri 26.04. GNOME has no layer shell, so it does not work there.
 - An x86-64 processor with AVX2 or newer. Others work, but slowly.
 - 500 MB of free memory while it runs, and 470 MB on disk.
-- A recent stable Rust toolchain, `libxkbcommon`, `fontconfig`, `curl` and a font for the
-  languages you read, such as Noto Sans, or Noto Sans CJK for Chinese, Japanese and Korean.
+- `libxkbcommon`, `fontconfig`, `curl` and a font for the languages you read, such as Noto Sans, or Noto Sans CJK for
+  Chinese, Japanese and Korean.
+
+Download `sokuvert-VERSION-linux-x86_64.tar.gz` from the [latest release](https://github.com/rexllz/sokuvert/releases/latest).
+It runs on systems with glibc 2.35 or newer, such as Ubuntu 22.04. Then:
 
 ```sh
-cargo install --locked --git https://github.com/rexllz/sokuvert sokuvert
+tar -xzf sokuvert-*-linux-x86_64.tar.gz
+install -Dm755 sokuvert-*-linux-x86_64/sokuvert ~/.local/bin/sokuvert
 sokuvert setup
 sokuvert print "この店はどこですか。"
 ```
@@ -50,12 +54,15 @@ sokuvert print "この店はどこですか。"
 German. The last command should ask where this shop is, in your language. `sokuvert status` shows what is set up and
 whether your desktop can show the panel.
 
+If your shell does not find `sokuvert`, add `~/.local/bin` to your `PATH`. To build it yourself instead, you need a recent
+stable Rust toolchain: `cargo install --locked --git https://github.com/rexllz/sokuvert sokuvert`.
+
 To remove everything again:
 
 ```sh
 sokuvert stop
-cargo uninstall sokuvert
-rm -r ~/.local/share/sokuvert
+rm ~/.local/bin/sokuvert        # or: cargo uninstall sokuvert
+rm -r ~/.local/share/sokuvert   # the models and your language
 ```
 
 ## Use it
@@ -67,7 +74,7 @@ Alt+T repeat=false { spawn "sokuvert"; }
 Alt+Shift+T repeat=false { spawn "sokuvert" "type"; }
 ```
 
-Write the full path, usually `~/.cargo/bin/sokuvert`, if the compositor does not find it.
+Write the full path, such as `/home/you/.local/bin/sokuvert`, if the compositor does not find it.
 `repeat=false` matters, because the same key also closes the panel.
 
 `Alt+T` translates the selection. `Alt+Shift+T` opens a field that translates while you type:
@@ -123,19 +130,23 @@ changes, the subtitles usually follow within two to four seconds. Songs and shor
 
 ## How fast it is
 
-Measured on a laptop with a Ryzen 9 9955HX, 12 threads, no graphics card used:
+Measured on a laptop with a Ryzen 9 9955HX, 12 threads, no graphics card used. The right column is the same computer
+without AVX-512, which many processors do not have.
 
-| | Time |
-| --- | --- |
-| From the shortcut to the first translated words | 15 ms |
-| The same, if the background program has to start first | 135 ms |
-| A question of 4 words, complete | 30 ms |
-| A paragraph of 82 words, complete | 0.5 s |
-| A Japanese paragraph of four sentences, complete | 0.3 s |
-| A text of 2,300 words, complete | 3.8 s |
+| Complete translation | AVX-512 | AVX2 |
+| --- | --- | --- |
+| A word | 11 ms | 15 ms |
+| A sentence of 13 words | 0.09 s | 0.12 s |
+| A paragraph of 71 words | 0.44 s | 0.58 s |
+| A page of 290 words | 0.78 s | 1.4 s |
+| 2,300 words | 3.5 s | 8.8 s |
 
-Your numbers depend mostly on how fast the processor can read its memory.
-[How the engine works](docs/engine.md) explains why, and how to measure it yourself.
+The first words appear long before that: 15 ms after the shortcut for a short text, 70 ms for a page. If the background
+program has to start first, it takes 135 ms. Subtitles are renewed every half second. Recognizing the speech
+takes about 0.05 s of that, and translating a sentence about 0.1 s.
+
+`sokuvert bench` measures your computer. What counts most is how fast the processor can read its memory.
+[How the engine works](docs/engine.md) explains why.
 
 The background program needs about 340 MB of memory, and up to 680 MB during a long text. It ends after 15 minutes without
 use. While subtitles are on, it keeps one to two processor cores busy and needs about 800 MB.
@@ -147,7 +158,7 @@ change. Security problems go through [SECURITY.md](SECURITY.md).
 
 ## License
 
-The code is under the [MIT license](LICENSE).
+Copyright (c) 2026 rexllz. The code is under the [MIT license](LICENSE).
 
 The models are not part of this repository and have their own licenses. The translation model is
 [Hy-MT3 1.8B](https://huggingface.co/tencent/Hy-MT3-1.8B) by Tencent, in the
@@ -158,3 +169,5 @@ Subtitles use [X-ASR](https://github.com/Gilgamesh-J/X-ASR), converted by
 [k2-fsa](https://github.com/k2-fsa/sherpa-onnx), under the Apache License 2.0. Those in Japanese and Korean use
 [SenseVoice Small](https://github.com/FunAudioLLM/SenseVoice) by FunASR, Alibaba Group, also converted by k2-fsa, under the
 [FunASR Model License](https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE).
+
+If you build on this project, please give credit: `Based on [sokuvert](https://github.com/rexllz/sokuvert) by rexllz`

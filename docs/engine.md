@@ -32,12 +32,15 @@ so the engine saves trips to it wherever it can:
   result is always the same as without guessing.
 - **Long texts in pieces.** A long text is cut at paragraphs or sentences. Up to
   eight pieces are translated side by side and share each trip. A small model
-  also translates pieces of this size better than a long text as a whole.
+  also translates pieces of about 100 words as well as longer ones. With pieces
+  half that size the quality starts to fall.
 
 The arithmetic has versions for AVX-512 VNNI, AVX2 and any other processor. All
 give the same bits, which the tests check.
 
 ## Measure it
+
+`sokuvert bench` measures texts of four sizes. For texts of your own:
 
 ```sh
 cargo run --release --example measure -- ~/.local/share/sokuvert/hy-mt3-1.8b-1.25bit.gguf FILE
@@ -49,12 +52,15 @@ words written per second. A "word" here is a unit of the model, often a part of
 a longer word or one or two Chinese characters. A number behind the file sets
 the threads.
 
-| Text, Ryzen 9 9955HX, 12 threads | First word | Complete | Words per second |
-| --- | --- | --- | --- |
-| A question of 4 words | 7 ms | 29 ms | 181 |
-| A paragraph of 82 words | 53 ms | 525 ms | 173 |
-| A text of 2,300 words | 142 ms | 3.8 s | 551 |
+| Text, Ryzen 9 9955HX, 12 threads | First word | Complete |
+| --- | --- | --- |
+| A sentence of 13 words | 11 ms | 86 ms |
+| A paragraph of 71 words | 44 ms | 436 ms |
+| A page of 290 words | 66 ms | 780 ms |
+| A text of 2,300 words | 63 ms | 3.5 s |
 
-With AVX2 instead of AVX-512, single texts are about a tenth slower, and the long one takes 8.6 s.
+The same computer reads at most about 58 GB/s from its memory, which is enough for 180 passes over the model per second.
+A single text already gets 165 to 175 words per second, one per pass. Only sharing a pass makes it faster, which is why
+texts are cut into pieces as small as the quality allows.
 
 More threads than about three quarters of the cores gain little.
