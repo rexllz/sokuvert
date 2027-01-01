@@ -19,6 +19,7 @@ problems [privately](SECURITY.md).
 | `crates/sokuvert/src/setup.rs` | The download of the models |
 | `crates/sokuvert/src/bench.rs` | The speed test behind `sokuvert bench` |
 | `crates/sokuvert-speech` | Recognizes speech and its language for the subtitles |
+| `crates/desktop-test` | Operates the installed program in a real desktop session, for the hosted checks |
 | `package-linux.sh` | Builds the download. Releases are built by the hosted checks, on the oldest system |
 
 ## Check a change
@@ -34,7 +35,7 @@ cargo test --locked --workspace
 After a change to the engine, also run the tests that need the model:
 
 ```sh
-SOKUVERT_MODEL=~/.local/share/sokuvert/hy-mt3-1.8b-1.25bit.gguf \
+SOKUVERT_MODEL=~/.local/share/sokuvert/hy-mt3-1.8b-2bit.gguf \
     cargo test --release --locked --workspace -- --include-ignored
 ```
 
@@ -44,5 +45,6 @@ dependencies, update `THIRD-PARTY-LICENSES.txt`.
 
 For a change to the panel, try it on a Wayland session and say what you tried:
 select and copy, click elsewhere, type with an input method, and a text that is
-longer than the screen. Rules for single programs or window titles do not
+longer than the screen. On `main`, or when started by hand, the hosted checks also install the download on Ubuntu and try
+the panel on GNOME, KDE and sway with `crates/desktop-test`. Rules for single programs or window titles do not
 belong here. Keep both READMEs and both guides true.

@@ -17,7 +17,7 @@
 2. **按**快捷键，译文出现在鼠标旁边。
 3. **点**译文就复制，点别处就关闭。
 
-一个 440 MiB 的模型就能翻译[多种语言](#语言)。它在你自己的处理器上离线运行，选中和输入的内容都不会离开这台电脑。
+一个 573 MiB 的模型就能翻译[多种语言](#语言)。它在你自己的处理器上离线运行，选中和输入的内容都不会离开这台电脑。
 
 <p align="center"><img src="docs/selection.png" alt="选中了三行英文更新说明，鼠标下方的深色小窗里是中文译文" width="640"></p>
 
@@ -25,9 +25,9 @@
 
 需要：
 
-- 支持 `zwlr_layer_shell_v1`、`ext_data_control_v1` 和 `wp_viewporter` 的 Wayland 桌面。已在 niri 26.04 上测试。GNOME 没有 layer shell，用不了。
+- Wayland 桌面，见[测试过的桌面](#桌面)。
 - 支持 AVX2 或更新指令集的 x86-64 处理器。其他处理器也能运行，但比较慢。
-- 运行时 500 MB 空闲内存，470 MB 硬盘空间。
+- 翻译时 800 MB 空闲内存，610 MB 硬盘空间。
 - `libxkbcommon`、`fontconfig`、`curl`，以及一款中文字体，例如思源黑体。
 
 从[最新版本](https://github.com/rexllz/sokuvert/releases/latest)下载 `sokuvert-版本-linux-x86_64.tar.gz`。glibc 2.35 或更新的系统都能运行，例如 Ubuntu 22.04。然后：
@@ -53,14 +53,14 @@ rm -r ~/.local/share/sokuvert   # 模型和语言设置
 
 ## 使用
 
-在桌面的快捷键设置里绑定两个空闲的按键。niri 的写法如下，放进已有的 `binds` 里：
+把两个空闲的按键绑定到 `sokuvert` 和 `sokuvert type`。GNOME 和 KDE 在系统设置的“键盘”里就能添加自定义快捷键。niri 的写法如下，放进已有的 `binds` 里：
 
 ```kdl
 Alt+T repeat=false { spawn "sokuvert"; }
 Alt+Shift+T repeat=false { spawn "sokuvert" "type"; }
 ```
 
-如果桌面找不到命令，就写完整路径，例如 `/home/you/.local/bin/sokuvert`。同一个快捷键也用来关闭小窗，所以 `repeat=false` 不能省。
+如果桌面找不到命令，就写完整路径，例如 `/home/you/.local/bin/sokuvert`。同一个快捷键也用来关闭小窗，所以 niri 里的 `repeat=false` 不能省。
 
 `Alt+T` 翻译选中的文字。`Alt+Shift+T` 打开输入框，边打字边翻译：
 
@@ -93,9 +93,21 @@ sokuvert setup captions
 
 <p align="center"><img src="docs/captions.png" alt="深色字幕条里的两行中文字幕" width="640"></p>
 
+### 桌面
+
+| 桌面 | 翻译 | 字幕 |
+| --- | --- | --- |
+| niri 26.04 | 支持 | 支持 |
+| KDE Plasma 和 sway（Ubuntu 24.04 和 26.04 自带的版本） | 支持 | 应该能用，未测试 |
+| GNOME（Ubuntu 24.04 和 26.04 自带的版本） | 支持 | 不支持 |
+
+niri 是每天在用的。其他桌面用本页的安装包自动测试，没有接真实屏幕。X11 会话用不了。`sokuvert status` 会告诉你，你的桌面支持什么。
+
+GNOME 不允许程序浮在其他窗口上面，也不允许在后台读取选中的文字。所以在 GNOME 上，小窗是一个会短暂取得键盘的普通窗口，也没有字幕。Ubuntu 26.04 自带的 sway 1.11 里，鼠标不动时小窗会出现在屏幕中上方，而不是鼠标旁边。
+
 ## 译文质量
 
-模型很小，日常文字、文档和消息翻得不错，但仍会出错，遇到人名、游戏或行业术语只能猜。重要内容请自己核对。
+模型很小，日常文字、文档和消息翻得不错，但仍会出错：遇到人名、游戏或行业术语只能猜，习语和俚语有时会逐字直译。重要内容请自己核对。
 
 有两种情况不容易分清：
 
@@ -106,21 +118,21 @@ sokuvert setup captions
 
 ## 速度
 
-在一台 Ryzen 9 9955HX 笔记本上测得，12 个线程，没有用显卡。右列是同一台电脑不用 AVX-512 的结果，很多处理器没有这个指令集。
+在一台 Ryzen 9 9955HX 笔记本上测得，12 个线程，没有用显卡。后两列是同一台电脑不用 AVX-512 的结果。2021 年以后的 Intel 笔记本大多有 AVX-VNNI，更早的电脑大多只有 AVX2。
 
-| 全部译完 | AVX-512 | AVX2 |
-| --- | --- | --- |
-| 一个词 | 11 毫秒 | 15 毫秒 |
-| 13 个词的句子 | 0.09 秒 | 0.12 秒 |
-| 71 个词的段落 | 0.44 秒 | 0.58 秒 |
-| 290 个词的一页 | 0.78 秒 | 1.4 秒 |
-| 2300 个词 | 3.5 秒 | 8.8 秒 |
+| 全部译完 | AVX-512 | AVX-VNNI | AVX2 |
+| --- | --- | --- | --- |
+| 一个词 | 16 毫秒 | 17 毫秒 | 17 毫秒 |
+| 13 个词的句子 | 0.11 秒 | 0.12 秒 | 0.12 秒 |
+| 71 个词的段落 | 0.67 秒 | 0.73 秒 | 0.76 秒 |
+| 290 个词的一页 | 0.93 秒 | 1.1 秒 | 1.2 秒 |
+| 2300 个词 | 4.0 秒 | 6.1 秒 | 6.7 秒 |
 
-第一批译文出现得更早：短文字在按下快捷键后 15 毫秒，一页文字 70 毫秒。后台程序还没启动时是 135 毫秒。字幕每半秒更新一次，其中识别约 0.05 秒，翻译一句约 0.1 秒。
+第一批译文出现得更早：短文字在按下快捷键后 17 毫秒，一页文字 70 毫秒。后台程序还没启动时是 125 毫秒。字幕每半秒更新一次，其中识别约 0.05 秒，翻译一句约 0.1 秒。
 
 `sokuvert bench` 可以测你自己的电脑。速度主要取决于处理器读内存有多快，原因见[引擎说明（英文）](docs/engine.md)。
 
-后台程序约占 340 MB 内存，翻译长文时最多约 680 MB，15 分钟不用就自动退出。开着字幕时，大约占用一到两个处理器核心和 800 MB 内存。
+后台程序约占 470 MB 内存，翻译长文时最多约 800 MB，15 分钟不用就自动退出。开着字幕时，大约占用一到两个处理器核心和 930 MB 内存。
 
 ## 帮助和参与
 
@@ -130,7 +142,7 @@ sokuvert setup captions
 
 Copyright (c) 2026 rexllz。代码使用 [MIT 许可](LICENSE)。
 
-模型都不在这个仓库里，各有自己的许可。翻译模型是腾讯的 [Hy-MT3 1.8B](https://huggingface.co/tencent/Hy-MT3-1.8B)，用的是 AngelSlim 制作的[每个权重 1.25 位的版本](https://huggingface.co/AngelSlim/Hy-MT3-1.8B-1.25bit-GGUF)，采用 Apache License 2.0。本项目与腾讯没有关联。
+模型都不在这个仓库里，各有自己的许可。翻译模型是腾讯的 [Hy-MT3 1.8B](https://huggingface.co/tencent/Hy-MT3-1.8B)，用的是 AngelSlim 制作的[每个权重 2 位的版本](https://huggingface.co/AngelSlim/Hy-MT3-1.8B-2bit-GGUF)，采用 Apache License 2.0。本项目与腾讯没有关联。
 
 字幕使用 [X-ASR](https://github.com/Gilgamesh-J/X-ASR)，由 [k2-fsa](https://github.com/k2-fsa/sherpa-onnx) 转换格式，采用 Apache License 2.0。日语和韩语字幕使用阿里巴巴 FunASR 的 [SenseVoice Small](https://github.com/FunAudioLLM/SenseVoice)，同样由 k2-fsa 转换格式，采用 [FunASR Model License](https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE)。
 

@@ -35,7 +35,7 @@ If you copy before the translation is complete, it is copied as soon as it is do
 
 ## Background program
 
-The first use starts a program that keeps the model in memory, about 340 MB. It
+The first use starts a program that keeps the model in memory, about 470 MB. It
 ends by itself after 15 minutes without use. If the clipboard still holds a
 translation from it, it only frees the model and ends once you copy something else.
 
@@ -76,7 +76,7 @@ languages = fr es
 # The sound output to write subtitles for, instead of the usual one
 listen-to = alsa_output.usb-headset
 # Another place for the translation model
-model = /data/models/hy-mt3-1.8b-1.25bit.gguf
+model = /data/models/hy-mt3-1.8b-2bit.gguf
 ```
 
 ## If it does not work

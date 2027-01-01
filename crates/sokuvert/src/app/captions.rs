@@ -303,7 +303,7 @@ impl App {
                 None => {
                     let bar = self.open_bar(height.ceil() as u32);
                     if let Some(c) = &mut self.captions {
-                        c.bar = Some(bar);
+                        c.bar = bar;
                     }
                 }
                 Some(true) => self.draw_bar()?,
@@ -313,12 +313,11 @@ impl App {
         Ok(next.into_iter().chain([end]).min())
     }
 
-    fn open_bar(&self, height: u32) -> Bar {
+    fn open_bar(&self, height: u32) -> Option<Bar> {
         let qh = &self.handle;
+        let layers = self.layers.as_ref()?;
         let surface = self.compositor.create_surface(qh, ());
-        let layer = self
-            .layers
-            .get_layer_surface(&surface, None, Layer::Overlay, "sokuvert-captions".into(), qh, ());
+        let layer = layers.get_layer_surface(&surface, None, Layer::Overlay, "sokuvert-captions".into(), qh, ());
         layer.set_anchor(Anchor::Bottom | Anchor::Left | Anchor::Right);
         layer.set_size(0, height);
         layer.set_keyboard_interactivity(KeyboardInteractivity::None);
@@ -326,7 +325,7 @@ impl App {
         surface.set_input_region(Some(&nothing));
         nothing.destroy();
         surface.commit();
-        Bar {
+        Some(Bar {
             port: self.viewporter.get_viewport(&surface, qh, ()),
             scaling: self.scales.as_ref().map(|s| s.get_fractional_scale(&surface, qh, ())),
             surface,
@@ -334,7 +333,7 @@ impl App {
             size: None,
             scale: 1.0,
             waiting: false,
-        }
+        })
     }
 
     fn draw_bar(&mut self) -> Res<()> {

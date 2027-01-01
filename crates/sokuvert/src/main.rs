@@ -34,7 +34,7 @@ Translate between many languages, offline.
   sokuvert print [TEXT]       Print the translation of TEXT, or of the standard input
            print --to fr ...  The same, into French this time
 
-  sokuvert setup              Download the translation model (440 MiB)
+  sokuvert setup              Download the translation model (573 MiB)
   sokuvert setup captions     Download the speech models for subtitles (359 MiB)
   sokuvert language           Show your language, and all there are
   sokuvert language de        Translate everything into German, and German into English
@@ -62,6 +62,11 @@ fn send(order: Order) -> Res<bool> {
     match UnixStream::connect(socket()?) {
         Ok(mut stream) => {
             stream.write_all(&[order as u8])?;
+            // Some desktops give a shortcut the right to open a window on top.
+            let token = ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"]
+                .iter()
+                .find_map(|name| env::var(name).ok());
+            stream.write_all(token.unwrap_or_default().as_bytes())?;
             Ok(true)
         }
         Err(e)
@@ -146,9 +151,10 @@ fn status() -> Res<()> {
         false => format!("not set up. Run: {command}"),
     };
     let recorder = Command::new("pw-record").arg("--version").output().is_ok();
-    let desktop = match app::lacks() {
-        Ok(lacks) if lacks.is_empty() => "has all that the panel needs".into(),
-        Ok(lacks) => format!("does not work, because it lacks {}", lacks.join(", ")),
+    let desktop = match app::desktop() {
+        Ok(d) if !d.lacks.is_empty() => format!("does not work, because it lacks {}", d.lacks.join(", ")),
+        Ok(d) if !d.floats => "can show the panel, but no subtitles".into(),
+        Ok(_) => "can show the panel and subtitles".into(),
         Err(e) => e.to_string(),
     };
     println!("sokuvert {}", env!("CARGO_PKG_VERSION"));

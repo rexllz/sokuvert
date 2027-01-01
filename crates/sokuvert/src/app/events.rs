@@ -2,18 +2,15 @@
 
 use super::*;
 use rustix::fd::OwnedFd;
-use std::io::Write;
 use wayland_client::globals::GlobalListContents;
 use wayland_client::protocol::{
     wl_buffer, wl_callback, wl_callback::WlCallback, wl_keyboard, wl_pointer, wl_registry, wl_seat,
     wl_shm_pool::WlShmPool, wl_surface,
 };
-use wayland_client::{Dispatch, WEnum, delegate_noop, event_created_child};
-use wayland_protocols::ext::data_control::v1::client::{
-    ext_data_control_device_v1 as device, ext_data_control_offer_v1 as offer, ext_data_control_source_v1 as source,
-};
+use wayland_client::{Dispatch, WEnum, delegate_noop};
 use wayland_protocols::wp::fractional_scale::v1::client::wp_fractional_scale_v1 as fractional;
 use wayland_protocols::wp::text_input::zv3::client::zwp_text_input_v3 as input;
+use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
 use wayland_protocols_wlr::layer_shell::v1::client::zwlr_layer_surface_v1 as layer;
 use xkbcommon::xkb;
 use xkbcommon::xkb::Keysym;
@@ -199,10 +196,12 @@ impl Dispatch<WlPointer, ()> for App {
                 surface_x, surface_y, ..
             } => app.pointed((surface_x as f32, surface_y as f32)),
             Event::Button {
+                serial,
                 button,
                 state: WEnum::Value(state),
                 ..
             } => {
+                app.serial = serial;
                 let down = state == ButtonState::Pressed;
                 if button == LEFT_BUTTON {
                     app.pressed(down);
@@ -251,10 +250,12 @@ impl Dispatch<WlKeyboard, ()> for App {
             }
             Event::RepeatInfo { rate, delay } => app.keys.pace = (rate, delay),
             Event::Key {
+                serial,
                 key,
                 state: WEnum::Value(KeyState::Pressed),
                 ..
             } => {
+                app.serial = serial;
                 let repeats = app
                     .keys
                     .state
@@ -267,7 +268,20 @@ impl Dispatch<WlKeyboard, ()> for App {
                 app.key(key);
             }
             Event::Key { key, .. } if app.keys.repeating.is_some_and(|r| r.0 == key) => app.keys.release(),
-            Event::Leave { .. } => app.keys.release(),
+            Event::Enter { serial, surface, .. } => {
+                app.serial = serial;
+                if let Some(v) = app.view.as_mut().filter(|v| v.cover == surface) {
+                    v.focused = Some(Instant::now());
+                }
+            }
+            Event::Leave { surface, .. } => {
+                app.keys.release();
+                // Another window was chosen, which is a click elsewhere.
+                let left = |v: &View| v.cover == surface && v.until.is_none() && matches!(v.role, Role::Window(..));
+                if app.view.as_ref().is_some_and(left) {
+                    app.close();
+                }
+            }
             _ => {}
         }
     }
@@ -321,7 +335,8 @@ impl Dispatch<ZwlrLayerSurfaceV1, ()> for App {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        let Some(v) = app.view.as_mut().filter(|v| v.layer == *surface) else {
+        let ours = |v: &View| matches!(&v.role, Role::Layer(l) if l == surface);
+        if !app.view.as_ref().is_some_and(ours) {
             if let Some(c) = &mut app.captions {
                 match event {
                     layer::Event::Configure { serial, width, height } => {
@@ -333,17 +348,11 @@ impl Dispatch<ZwlrLayerSurfaceV1, ()> for App {
                 }
             }
             return;
-        };
+        }
         match event {
             layer::Event::Configure { serial, width, height } => {
                 surface.ack_configure(serial);
-                if width > 0 && height > 0 {
-                    v.screen = Some((width as f32, height as f32));
-                    v.cover.attach(Some(&app.blank.buffer), 0, 0);
-                    v.cover_port.set_destination(width as i32, height as i32);
-                    v.cover.commit();
-                    v.dirty = true;
-                }
+                app.sized((width as f32, height as f32));
             }
             layer::Event::Closed => app.close(),
             _ => {}
@@ -429,67 +438,60 @@ impl Dispatch<WlBuffer, Arc<AtomicBool>> for App {
     }
 }
 
-impl Dispatch<ExtDataControlDeviceV1, ()> for App {
+impl Dispatch<XdgWmBase, ()> for App {
     fn event(
-        app: &mut Self,
-        _: &ExtDataControlDeviceV1,
-        event: device::Event,
+        _: &mut Self,
+        windows: &XdgWmBase,
+        event: xdg_wm_base::Event,
         (): &(),
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        let (slot, id) = match event {
-            device::Event::Selection { id } => (&mut app.clipboard, id),
-            device::Event::PrimarySelection { id } => (&mut app.primary, id),
-            _ => return,
-        };
-        if let Some(old) = std::mem::replace(slot, id) {
-            app.offers.remove(&old.id());
-            old.destroy();
-        }
-    }
-
-    event_created_child!(App, ExtDataControlDeviceV1, [device::EVT_DATA_OFFER_OPCODE => (ExtDataControlOfferV1, ())]);
-}
-
-impl Dispatch<ExtDataControlOfferV1, ()> for App {
-    fn event(
-        app: &mut Self,
-        offer: &ExtDataControlOfferV1,
-        event: offer::Event,
-        (): &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        if let offer::Event::Offer { mime_type } = event {
-            app.offers.entry(offer.id()).or_default().push(mime_type);
+        if let xdg_wm_base::Event::Ping { serial } = event {
+            windows.pong(serial);
         }
     }
 }
 
-impl Dispatch<ExtDataControlSourceV1, ()> for App {
+impl Dispatch<XdgToplevel, ()> for App {
     fn event(
         app: &mut Self,
-        source: &ExtDataControlSourceV1,
-        event: source::Event,
+        window: &XdgToplevel,
+        event: xdg_toplevel::Event,
         (): &(),
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        let Some(held) = app.held.as_ref().filter(|h| h.source == *source) else {
+        let ours = |v: &&mut View| matches!(&v.role, Role::Window(_, w) if w == window);
+        let Some(v) = app.view.as_mut().filter(ours) else {
             return;
         };
         match event {
-            source::Event::Send { fd, .. } => {
-                let text = held.text.clone();
-                // The reader may be slow, or never read at all. That must not stop the panel.
-                std::thread::spawn(move || std::fs::File::from(fd).write_all(text.as_bytes()));
-            }
-            source::Event::Cancelled => {
-                source.destroy();
-                app.held = None;
-            }
+            xdg_toplevel::Event::Configure { width, height, .. } => v.planned = (width as f32, height as f32),
+            xdg_toplevel::Event::Close => app.close(),
             _ => {}
+        }
+    }
+}
+
+impl Dispatch<XdgSurface, ()> for App {
+    fn event(
+        app: &mut Self,
+        surface: &XdgSurface,
+        event: xdg_surface::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        let xdg_surface::Event::Configure { serial } = event else {
+            return;
+        };
+        surface.ack_configure(serial);
+        let ours = |v: &&View| matches!(&v.role, Role::Window(s, _) if s == surface);
+        if let Some(v) = app.view.as_ref().filter(ours) {
+            // A desktop may leave the size to the window.
+            let (width, height) = v.planned;
+            app.sized(if width > 0.0 { (width, height) } else { (900.0, 600.0) });
         }
     }
 }
@@ -506,5 +508,5 @@ delegate_noop!(App: WpViewport);
 delegate_noop!(App: WpFractionalScaleManagerV1);
 delegate_noop!(App: WpCursorShapeManagerV1);
 delegate_noop!(App: WpCursorShapeDeviceV1);
-delegate_noop!(App: ExtDataControlManagerV1);
 delegate_noop!(App: ZwpTextInputManagerV3);
+delegate_noop!(App: ignore XdgActivationV1);

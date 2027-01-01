@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/sokuvert", "crates/sokuvert-engine", "crates/sokuvert-speech"]
+members = ["crates/desktop-test", "crates/sokuvert", "crates/sokuvert-engine", "crates/sokuvert-speech"]
+default-members = ["crates/sokuvert"]
 
 [workspace.package]
 version = "0.1.0"

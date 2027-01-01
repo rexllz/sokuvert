@@ -24,7 +24,7 @@ Read text in another language without leaving the program you are in.
 2. **Press** your shortcut. The translation appears next to the pointer.
 3. **Click** it to copy, or click anywhere else to close it.
 
-It translates [many languages](#languages) with one model of 440 MiB, which runs on your processor, offline. Nothing you
+It translates [many languages](#languages) with one model of 573 MiB, which runs on your processor, offline. Nothing you
 select or type leaves the computer.
 
 <p align="center"><img src="docs/selection.png" alt="Three selected lines of English release notes, with their Chinese translation in a small dark panel below the pointer" width="640"></p>
@@ -33,10 +33,9 @@ select or type leaves the computer.
 
 You need:
 
-- A Wayland desktop that offers `zwlr_layer_shell_v1`, `ext_data_control_v1` and
-  `wp_viewporter`. Tested on niri 26.04. GNOME has no layer shell, so it does not work there.
+- A Wayland desktop, see [which ones are tested](#desktops).
 - An x86-64 processor with AVX2 or newer. Others work, but slowly.
-- 500 MB of free memory while it runs, and 470 MB on disk.
+- 800 MB of free memory while it translates, and 610 MB on disk.
 - `libxkbcommon`, `fontconfig`, `curl` and a font for the languages you read, such as Noto Sans, or Noto Sans CJK for
   Chinese, Japanese and Korean.
 
@@ -67,15 +66,16 @@ rm -r ~/.local/share/sokuvert   # the models and your language
 
 ## Use it
 
-Bind two free keys in your compositor. For niri, inside the existing `binds` block:
+Bind two free keys to `sokuvert` and `sokuvert type`. GNOME and KDE have a page for this in their settings, under
+*Keyboard*, where you can add custom shortcuts. For niri, write it inside the existing `binds` block:
 
 ```kdl
 Alt+T repeat=false { spawn "sokuvert"; }
 Alt+Shift+T repeat=false { spawn "sokuvert" "type"; }
 ```
 
-Write the full path, such as `/home/you/.local/bin/sokuvert`, if the compositor does not find it.
-`repeat=false` matters, because the same key also closes the panel.
+Write the full path, such as `/home/you/.local/bin/sokuvert`, if the desktop does not find it.
+In niri, `repeat=false` matters, because the same key also closes the panel.
 
 `Alt+T` translates the selection. `Alt+Shift+T` opens a field that translates while you type:
 
@@ -113,10 +113,25 @@ end it. Other languages do not have subtitles yet.
 
 <p align="center"><img src="docs/captions.png" alt="Two lines of Chinese subtitles in a dark bar" width="640"></p>
 
+### Desktops
+
+| Desktop | Translation | Subtitles |
+| --- | --- | --- |
+| niri 26.04 | yes | yes |
+| KDE Plasma and sway, as in Ubuntu 24.04 and 26.04 | yes | should work, not tested |
+| GNOME, as in Ubuntu 24.04 and 26.04 | yes | no |
+
+niri is in daily use. The others are tested automatically without a screen, with the download from this page. X11 sessions
+do not work. `sokuvert status` tells what your desktop can do.
+
+GNOME does not let programs float above others or read the selection in the background. There, the panel is a window that
+takes the keyboard for a moment, and it has no subtitles. In sway 1.11, which Ubuntu 26.04 has, the panel appears in the upper
+middle of the screen unless the mouse is moving.
+
 ## What to expect
 
-The model is small for what it does. Everyday text, documentation and messages come out well. It can still be wrong, and it
-guesses at names and at special terms from games or trades. Check anything that matters.
+The model is small for what it does. Everyday text, documentation and messages come out well. It can still be wrong. It
+guesses at names and at special terms from games or trades, and sometimes translates idioms word by word. Check anything that matters.
 
 Two things are hard to tell apart:
 
@@ -130,26 +145,26 @@ changes, the subtitles usually follow within two to four seconds. Songs and shor
 
 ## How fast it is
 
-Measured on a laptop with a Ryzen 9 9955HX, 12 threads, no graphics card used. The right column is the same computer
-without AVX-512, which many processors do not have.
+Measured on a laptop with a Ryzen 9 9955HX, 12 threads, no graphics card used. The other columns are the same computer
+without AVX-512. Intel laptops since 2021 usually have AVX-VNNI, and most older computers AVX2.
 
-| Complete translation | AVX-512 | AVX2 |
-| --- | --- | --- |
-| A word | 11 ms | 15 ms |
-| A sentence of 13 words | 0.09 s | 0.12 s |
-| A paragraph of 71 words | 0.44 s | 0.58 s |
-| A page of 290 words | 0.78 s | 1.4 s |
-| 2,300 words | 3.5 s | 8.8 s |
+| Complete translation | AVX-512 | AVX-VNNI | AVX2 |
+| --- | --- | --- | --- |
+| A word | 16 ms | 17 ms | 17 ms |
+| A sentence of 13 words | 0.11 s | 0.12 s | 0.12 s |
+| A paragraph of 71 words | 0.67 s | 0.73 s | 0.76 s |
+| A page of 290 words | 0.93 s | 1.1 s | 1.2 s |
+| 2,300 words | 4.0 s | 6.1 s | 6.7 s |
 
-The first words appear long before that: 15 ms after the shortcut for a short text, 70 ms for a page. If the background
-program has to start first, it takes 135 ms. Subtitles are renewed every half second. Recognizing the speech
+The first words appear long before that: 17 ms after the shortcut for a short text, 70 ms for a page. If the background
+program has to start first, it takes 125 ms. Subtitles are renewed every half second. Recognizing the speech
 takes about 0.05 s of that, and translating a sentence about 0.1 s.
 
 `sokuvert bench` measures your computer. What counts most is how fast the processor can read its memory.
 [How the engine works](docs/engine.md) explains why.
 
-The background program needs about 340 MB of memory, and up to 680 MB during a long text. It ends after 15 minutes without
-use. While subtitles are on, it keeps one to two processor cores busy and needs about 800 MB.
+The background program needs about 470 MB of memory, and up to 800 MB during a long text. It ends after 15 minutes without
+use. While subtitles are on, it keeps one to two processor cores busy and needs about 930 MB.
 
 ## Help and contributing
 
@@ -162,7 +177,7 @@ Copyright (c) 2026 rexllz. The code is under the [MIT license](LICENSE).
 
 The models are not part of this repository and have their own licenses. The translation model is
 [Hy-MT3 1.8B](https://huggingface.co/tencent/Hy-MT3-1.8B) by Tencent, in the
-[version with 1.25 bits per weight](https://huggingface.co/AngelSlim/Hy-MT3-1.8B-1.25bit-GGUF) by AngelSlim, under the
+[version with 2 bits per weight](https://huggingface.co/AngelSlim/Hy-MT3-1.8B-2bit-GGUF) by AngelSlim, under the
 Apache License 2.0. This project is not affiliated with Tencent.
 
 Subtitles use [X-ASR](https://github.com/Gilgamesh-J/X-ASR), converted by

@@ -2,8 +2,10 @@
 //!
 //! The panel floats over an invisible surface that covers the screen. That surface tells where the pointer is, which
 //! Wayland otherwise keeps to itself, and it catches a click elsewhere. The program below never sees half of a click.
+//! On desktops without such floating surfaces, such as GNOME, an invisible maximized window does the same.
 
 mod captions;
+mod clipboard;
 mod events;
 
 use crate::Res;
@@ -12,6 +14,7 @@ use crate::field::{Field, Move};
 use crate::text::{Canvas, Color, Fonts, Layout};
 use crate::worker::{Answer, Worker};
 use captions::Captions;
+use clipboard::{Clipboards, Offer, WAYS};
 use events::Keys;
 use memmap2::MmapMut;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
@@ -35,10 +38,6 @@ use wayland_client::protocol::{
     wl_subsurface::WlSubsurface, wl_surface::WlSurface,
 };
 use wayland_client::{Connection, EventQueue, Proxy, QueueHandle};
-use wayland_protocols::ext::data_control::v1::client::{
-    ext_data_control_device_v1::ExtDataControlDeviceV1, ext_data_control_manager_v1::ExtDataControlManagerV1,
-    ext_data_control_offer_v1::ExtDataControlOfferV1, ext_data_control_source_v1::ExtDataControlSourceV1,
-};
 use wayland_protocols::wp::cursor_shape::v1::client::{
     wp_cursor_shape_device_v1::{Shape, WpCursorShapeDeviceV1},
     wp_cursor_shape_manager_v1::WpCursorShapeManagerV1,
@@ -50,6 +49,10 @@ use wayland_protocols::wp::text_input::zv3::client::{
     zwp_text_input_manager_v3::ZwpTextInputManagerV3, zwp_text_input_v3::ZwpTextInputV3,
 };
 use wayland_protocols::wp::viewporter::client::{wp_viewport::WpViewport, wp_viewporter::WpViewporter};
+use wayland_protocols::xdg::activation::v1::client::xdg_activation_v1::XdgActivationV1;
+use wayland_protocols::xdg::shell::client::{
+    xdg_surface::XdgSurface, xdg_toplevel::XdgToplevel, xdg_wm_base::XdgWmBase,
+};
 use wayland_protocols_wlr::layer_shell::v1::client::{
     zwlr_layer_shell_v1::{Layer, ZwlrLayerShellV1},
     zwlr_layer_surface_v1::{Anchor, KeyboardInteractivity, ZwlrLayerSurfaceV1},
@@ -78,11 +81,14 @@ const EDGE: f32 = 8.0;
 const AWAY: f32 = 18.0;
 /// How long the panel waits for the first word, or for the position of the pointer, before it appears without.
 const PATIENCE: Duration = Duration::from_millis(250);
-const NO_POINTER: Duration = Duration::from_millis(60);
+/// Counted from the moment when the cover is there, because a busy desktop may need long for that.
+const NO_POINTER: Duration = Duration::from_millis(150);
 /// How long the note stays that something was copied. The panel no longer takes input then.
 const FAREWELL: Duration = Duration::from_millis(600);
 /// Longest wait for another program to hand over its selected text.
 const HANDOVER: Duration = Duration::from_millis(1500);
+/// A new window gets the keyboard and the selected text at about the same time, in no certain order.
+const SETTLE: Duration = Duration::from_millis(10);
 const TEXT_TYPES: [&str; 5] = [
     "text/plain;charset=utf-8",
     "UTF8_STRING",
@@ -106,16 +112,41 @@ impl Drop for Frame {
     }
 }
 
+/// What makes the cover visible.
+enum Role {
+    Layer(ZwlrLayerSurfaceV1),
+    Window(XdgSurface, XdgToplevel),
+}
+
+impl Role {
+    fn destroy(&self) {
+        match self {
+            Self::Layer(layer) => layer.destroy(),
+            Self::Window(surface, window) => {
+                window.destroy();
+                surface.destroy();
+            }
+        }
+    }
+}
+
 struct View {
     typing: bool,
     cover: WlSurface,
-    layer: ZwlrLayerSurfaceV1,
+    role: Role,
+    /// The size that a window will have with the next configuration.
+    planned: (f32, f32),
+    /// Since when it has the keyboard, and whether the selected text is still to be read.
+    focused: Option<Instant>,
+    wanting: bool,
     cover_port: WpViewport,
     scaling: Option<WpFractionalScaleV1>,
     panel: WlSurface,
     place: WlSubsurface,
     panel_port: WpViewport,
     opened: Instant,
+    /// Since when the cover can receive the pointer.
+    covered: Option<Instant>,
     /// Logical size of the screen, once known.
     screen: Option<(f32, f32)>,
     scale: f32,
@@ -147,7 +178,7 @@ struct View {
 }
 
 struct Held {
-    source: ExtDataControlSourceV1,
+    source: clipboard::Source,
     text: Arc<str>,
 }
 
@@ -156,12 +187,17 @@ pub struct App {
     compositor: WlCompositor,
     subcompositor: WlSubcompositor,
     shm: WlShm,
-    layers: ZwlrLayerShellV1,
+    layers: Option<ZwlrLayerShellV1>,
+    windows: Option<XdgWmBase>,
+    activation: Option<XdgActivationV1>,
+    /// What the desktop gave the shortcut, so that its window may take the keyboard.
+    token: String,
     viewporter: WpViewporter,
     scales: Option<WpFractionalScaleManagerV1>,
     shapes: Option<WpCursorShapeManagerV1>,
-    clipboards: ExtDataControlManagerV1,
-    clipboard_device: ExtDataControlDeviceV1,
+    clipboards: Clipboards,
+    /// Of the last click or key.
+    serial: u32,
     pointer: Option<(WlPointer, Option<WpCursorShapeDeviceV1>)>,
     keyboard: Option<WlKeyboard>,
     input: Option<ZwpTextInputV3>,
@@ -169,8 +205,8 @@ pub struct App {
     blank: Frame,
     frames: Vec<Frame>,
     offers: HashMap<ObjectId, Vec<String>>,
-    primary: Option<ExtDataControlOfferV1>,
-    clipboard: Option<ExtDataControlOfferV1>,
+    primary: Option<Offer>,
+    clipboard: Option<Offer>,
     held: Option<Held>,
     config: Config,
     dark: Arc<AtomicBool>,
@@ -225,8 +261,12 @@ impl App {
     fn new(config: Config, globals: &GlobalList, queue: &EventQueue<App>) -> Res<Self> {
         let qh = queue.handle();
         let seat: WlSeat = globals.bind(&qh, 5..=8, ()).map_err(|_| missing("seats"))?;
-        let clipboards: ExtDataControlManagerV1 =
-            globals.bind(&qh, 1..=1, ()).map_err(|_| missing("ext-data-control"))?;
+        let clipboards = Clipboards::find(globals, &seat, &qh).ok_or_else(|| missing("access to the clipboard"))?;
+        let layers = globals.bind(&qh, 1..=4, ()).ok();
+        let windows = globals.bind(&qh, 1..=5, ()).ok();
+        if layers.is_none() && windows.is_none() {
+            return Err(missing("windows").into());
+        }
         let shm: WlShm = globals.bind(&qh, 1..=1, ()).map_err(|_| missing("shared memory"))?;
         let inputs: Option<ZwpTextInputManagerV3> = globals.bind(&qh, 1..=1, ()).ok();
         let dark = Arc::new(AtomicBool::new(true));
@@ -235,12 +275,15 @@ impl App {
         Ok(Self {
             compositor: globals.bind(&qh, 4..=6, ()).map_err(|_| missing("wl_compositor"))?,
             subcompositor: globals.bind(&qh, 1..=1, ()).map_err(|_| missing("wl_subcompositor"))?,
-            layers: globals.bind(&qh, 1..=4, ()).map_err(|_| missing("layer-shell"))?,
+            layers,
+            windows,
+            activation: globals.bind(&qh, 1..=1, ()).ok(),
+            token: String::new(),
             viewporter: globals.bind(&qh, 1..=1, ()).map_err(|_| missing("viewporter"))?,
             scales: globals.bind(&qh, 1..=1, ()).ok(),
             shapes: globals.bind(&qh, 1..=1, ()).ok(),
-            clipboard_device: clipboards.get_data_device(&seat, &qh, ()),
             clipboards,
+            serial: 0,
             pointer: None,
             keyboard: None,
             input: inputs.map(|m| m.get_text_input(&seat, &qh, ())),
@@ -265,8 +308,9 @@ impl App {
         })
     }
 
-    fn order(&mut self, order: u8) {
+    fn order(&mut self, order: u8, token: String) {
         self.used = Instant::now();
+        self.token = token;
         let open = self.view.as_ref().is_some_and(|v| v.until.is_none());
         match order {
             b'q' => self.stop = true,
@@ -274,7 +318,14 @@ impl App {
             b's' | b't' if open => self.close(),
             b's' => self.open(false),
             b't' => self.open(true),
-            b'c' => self.toggle_captions(),
+            b'c' if self.layers.is_some() => self.toggle_captions(),
+            b'c' => {
+                self.open(false);
+                if let Some(v) = &mut self.view {
+                    v.wanting = false;
+                    v.note = Some("This desktop cannot show subtitles above other windows.".into());
+                }
+            }
             _ => {}
         }
     }
@@ -284,16 +335,29 @@ impl App {
         self.resting = false;
         let mistake = self.reload().err();
         self.interrupt_captions();
-        let selected = (!typing).then(|| self.read(self.primary.clone()));
+        let at_once = self.clipboards.see_all();
+        let selected = (!typing && at_once).then(|| self.read(self.primary.clone()));
         ask_theme(&self.dark);
         let qh = &self.handle;
         let cover = self.compositor.create_surface(qh, ());
-        let layer = self
-            .layers
-            .get_layer_surface(&cover, None, Layer::Overlay, "sokuvert".into(), qh, ());
-        layer.set_anchor(Anchor::all());
-        layer.set_exclusive_zone(-1);
-        layer.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
+        let role = match (&self.layers, &self.windows) {
+            (Some(layers), _) => {
+                let layer = layers.get_layer_surface(&cover, None, Layer::Overlay, "sokuvert".into(), qh, ());
+                layer.set_anchor(Anchor::all());
+                layer.set_exclusive_zone(-1);
+                layer.set_keyboard_interactivity(KeyboardInteractivity::Exclusive);
+                Role::Layer(layer)
+            }
+            (None, Some(windows)) => {
+                let surface = windows.get_xdg_surface(&cover, qh, ());
+                let window = surface.get_toplevel(qh, ());
+                window.set_title("sokuvert".into());
+                window.set_app_id("sokuvert".into());
+                window.set_maximized();
+                Role::Window(surface, window)
+            }
+            (None, None) => return,
+        };
         let panel = self.compositor.create_surface(qh, ());
         let place = self.subcompositor.get_subsurface(&panel, &cover, qh, ());
         // The pointer passes through the panel, so that all its positions are reported for the cover.
@@ -307,10 +371,14 @@ impl App {
             scaling: self.scales.as_ref().map(|s| s.get_fractional_scale(&cover, qh, ())),
             panel_port: self.viewporter.get_viewport(&panel, qh, ()),
             cover,
-            layer,
+            role,
+            planned: (0.0, 0.0),
+            focused: None,
+            wanting: !typing && !at_once,
             panel,
             place,
             opened: Instant::now(),
+            covered: None,
             screen: None,
             scale: 1.0,
             pointer: None,
@@ -334,17 +402,48 @@ impl App {
             dirty: true,
             waiting: false,
         };
-        match selected {
-            _ if mistake.is_some() => view.note = mistake.map(|e| e.to_string()),
-            None => {}
-            Some(Ok(text)) if !text.trim().is_empty() => {
-                view.source = text.trim().replace("\r\n", "\n");
-                view.asked = self.worker.ask(view.source.clone(), self.config.target(&view.source));
-            }
-            Some(Ok(_)) => view.note = Some("Select some text first.".into()),
-            Some(Err(e)) => view.note = Some(format!("The selected text could not be read: {e}")),
+        if mistake.is_some() {
+            view.wanting = false;
+            view.note = mistake.map(|e| e.to_string());
         }
+        let clear = view.note.is_none();
         self.view = Some(view);
+        if let Some(selected) = selected.filter(|_| clear) {
+            self.translate(selected);
+        }
+    }
+
+    /// Starts with the text that was selected.
+    fn translate(&mut self, selected: Res<String>) {
+        let Some(v) = &mut self.view else { return };
+        v.dirty = true;
+        match selected {
+            Ok(text) if !text.trim().is_empty() => {
+                v.source = text.trim().replace("\r\n", "\n");
+                v.asked = self.worker.ask(v.source.clone(), self.config.target(&v.source));
+            }
+            Ok(_) => v.note = Some("Select some text first.".into()),
+            Err(e) => v.note = Some(format!("The selected text could not be read: {e}")),
+        }
+    }
+
+    /// The desktop says how large the cover is.
+    fn sized(&mut self, (width, height): (f32, f32)) {
+        let Some(v) = self.view.as_mut().filter(|_| width > 0.0 && height > 0.0) else {
+            return;
+        };
+        let first = v.screen.replace((width, height)).is_none();
+        v.covered.get_or_insert_with(Instant::now);
+        v.cover.attach(Some(&self.blank.buffer), 0, 0);
+        v.cover_port.set_destination(width as i32, height as i32);
+        v.cover.commit();
+        v.dirty = true;
+        if first
+            && let (Role::Window(..), Some(all)) = (&v.role, &self.activation)
+            && !self.token.is_empty()
+        {
+            all.activate(std::mem::take(&mut self.token), &v.cover);
+        }
     }
 
     /// Reads the settings again, so that a change counts from the next panel on.
@@ -379,13 +478,13 @@ impl App {
         if let Some(s) = v.scaling {
             s.destroy();
         }
-        v.layer.destroy();
+        v.role.destroy();
         v.cover.destroy();
         self.used = Instant::now();
     }
 
     /// Gets the text behind a selection from the program that owns it.
-    fn read(&self, offer: Option<ExtDataControlOfferV1>) -> Res<String> {
+    fn read(&self, offer: Option<Offer>) -> Res<String> {
         let Some(offer) = offer else { return Ok(String::new()) };
         let Some(types) = self.offers.get(&offer.id()) else {
             return Ok(String::new());
@@ -394,9 +493,13 @@ impl App {
             return Ok(String::new());
         };
         let (ours, theirs) = pipe_with(PipeFlags::CLOEXEC)?;
-        offer.receive((*kind).into(), theirs.as_fd());
+        offer.receive(kind, theirs.as_fd());
         drop(theirs);
-        offer.backend().upgrade().ok_or("the connection is closed")?.flush()?;
+        self.shm
+            .backend()
+            .upgrade()
+            .ok_or("the connection is closed")?
+            .flush()?;
         let (mut file, mut text, end) = (std::fs::File::from(ours), Vec::new(), Instant::now() + HANDOVER);
         loop {
             let left = end.saturating_duration_since(Instant::now());
@@ -490,15 +593,15 @@ impl App {
             return;
         }
         let text: Arc<str> = v.answer.text.as_str().into();
-        let source = self.clipboards.create_data_source(&self.handle, ());
-        TEXT_TYPES.iter().for_each(|t| source.offer((*t).into()));
-        self.clipboard_device.set_selection(Some(&source));
+        let source = self.clipboards.copy(self.serial, &self.handle);
         if let Some(old) = self.held.replace(Held { source, text }) {
             old.source.destroy();
         }
         // From now on the panel is only a picture: clicks and keys go to the programs below.
         v.until = Some(Instant::now() + FAREWELL);
-        v.layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+        if let Role::Layer(layer) = &v.role {
+            layer.set_keyboard_interactivity(KeyboardInteractivity::None);
+        }
         let nothing = self.compositor.create_region(&self.handle, ());
         v.cover.set_input_region(Some(&nothing));
         nothing.destroy();
@@ -558,19 +661,31 @@ impl App {
                 next = next.into_iter().chain([until]).min();
             }
         }
+        if let Some(v) = self.view.as_mut().filter(|v| v.wanting) {
+            let end = v.focused.map_or(v.opened + HANDOVER, |t| t + SETTLE);
+            if now < end {
+                next = next.into_iter().chain([end]).min();
+            } else {
+                v.wanting = false;
+                let selected = match v.focused {
+                    Some(_) => self.read(self.primary.clone()),
+                    None => Err("the desktop did not give the keyboard to the panel".into()),
+                };
+                self.translate(selected);
+            }
+        }
         if let Some(v) = &self.view {
             let age = now - v.opened;
             let ready = v.typing || v.note.is_some() || !v.shown.is_empty() || age >= PATIENCE;
-            let placed = v.typing || v.pointer.is_some() || age >= NO_POINTER;
+            let covered = v.covered.map_or(Duration::ZERO, |t| now - t);
+            let placed = v.typing || v.pointer.is_some() || self.pointer.is_none() || covered >= NO_POINTER;
             if v.screen.is_some() && v.dirty && !v.waiting && ready && placed {
                 self.draw()?;
             }
-            if self.view.as_ref().is_some_and(|v| v.area.is_none()) {
-                let wake = [NO_POINTER, PATIENCE]
-                    .into_iter()
-                    .find(|t| age < *t)
-                    .map(|t| now - age + t);
-                next = next.into_iter().chain(wake).min();
+            if let Some(v) = self.view.as_ref().filter(|v| v.area.is_none()) {
+                let wakes = [Some(v.opened + PATIENCE), v.covered.map(|t| t + NO_POINTER)];
+                let wakes = wakes.into_iter().flatten().filter(|t| *t > now);
+                next = next.into_iter().chain(wakes).min();
             }
         } else if self.captions.is_none() && !self.resting {
             let end = self.used + self.config.keep;
@@ -851,26 +966,34 @@ impl Frame {
     }
 }
 
-/// What the desktop lacks that the panel needs, by the names of the Wayland protocols.
-pub fn lacks() -> Res<Vec<&'static str>> {
+pub struct Desktop {
+    /// What it lacks that the panel needs, by the names of the Wayland protocols.
+    pub lacks: Vec<&'static str>,
+    /// Whether something can float above all windows, as subtitles have to.
+    pub floats: bool,
+}
+
+pub fn desktop() -> Res<Desktop> {
     let connection = Connection::connect_to_env().map_err(|e| format!("cannot connect to a Wayland desktop: {e}"))?;
     let (globals, _queue) = registry_queue_init::<App>(&connection)?;
     let all = globals.contents().clone_list();
+    let has = |&(name, version): &(&str, u32)| all.iter().any(|g| g.interface == name && g.version >= version);
     let needed = [
         ("wl_compositor", 4),
         ("wl_subcompositor", 1),
         ("wl_shm", 1),
         ("wl_seat", 5),
-        ("zwlr_layer_shell_v1", 1),
-        ("ext_data_control_manager_v1", 1),
         ("wp_viewporter", 1),
     ];
-    let has = |name: &str, version| all.iter().any(|g| g.interface == name && g.version >= version);
-    Ok(needed
-        .into_iter()
-        .filter(|&(name, version)| !has(name, version))
-        .map(|(name, _)| name)
-        .collect())
+    let floats = has(&("zwlr_layer_shell_v1", 1));
+    let mut lacks: Vec<_> = needed.iter().filter(|n| !has(n)).map(|n| n.0).collect();
+    if !floats && !has(&("xdg_wm_base", 1)) {
+        lacks.push("zwlr_layer_shell_v1");
+    }
+    if !WAYS.iter().any(|way| way.iter().all(has)) {
+        lacks.push("ext_data_control_manager_v1");
+    }
+    Ok(Desktop { lacks, floats })
 }
 
 /// Runs the background program until it is told to stop or was not used for a while.
@@ -932,11 +1055,12 @@ pub fn serve(config: Config, socket: &Path) -> Res<()> {
         if orders && let Ok((mut stream, _)) = listener.accept() {
             stream.set_nonblocking(false)?;
             stream.set_read_timeout(Some(Duration::from_millis(200)))?;
-            let mut order = [0];
+            let (mut order, mut token) = ([0], String::new());
             if stream.read_exact(&mut order).is_ok() {
+                let _ = stream.take(4096).read_to_string(&mut token);
                 // The selection may have changed a moment ago.
                 queue.roundtrip(&mut app)?;
-                app.order(order[0]);
+                app.order(order[0], token);
             }
         }
     }
