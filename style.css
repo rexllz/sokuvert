@@ -88,6 +88,7 @@ footer span { margin-right: auto }
 .facts a:hover strong { text-decoration: underline; text-underline-offset: 4px }
 .facts b { color: var(--soft); font-weight: 400 }
 .facts strong { justify-self: start; padding: 0 .3em; background: var(--mark); white-space: nowrap }
+.whole { white-space: nowrap }
 .cards { margin-top: 26px }
 .cards > div { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: 4px 32px; padding: 13px 0; border-top: 1px solid var(--line) }
 .cards h3 { font-size: 17px; line-height: 1.6 }

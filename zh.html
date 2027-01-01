@@ -29,6 +29,7 @@
   <a class="brand" href="zh.html"><img src="logo.svg" alt="" width="40" height="40">sokuvert</a>
   <nav>
     <a href="#speed">速度</a>
+    <a href="#model">模型</a>
     <a href="#languages">语言</a>
     <a href="#subtitles">字幕</a>
     <a href="#details">细节</a>
@@ -83,13 +84,31 @@
       <div><dt>一段，71 个词</dt><dd>0.67 秒</dd></div>
       <div><dt>一页，290 个词</dt><dd>0.93 秒</dd></div>
     </dl>
+    <p class="soft">在一台 Ryzen 9 9955HX 笔记本上测得，英语译成中文。<a href="https://github.com/rexllz/sokuvert/blob/main/README.zh.md#速度">较旧的处理器</a>会慢一些，用 <code>sokuvert bench</code> 可以测你的电脑。</p>
+  </section>
+  <section id="model">
+    <h2>模型：腾讯的 Hy-MT3</h2>
+    <p>专门为翻译训练，有 18 亿参数。AngelSlim 把每个权重压缩到只剩四种取值，所以只占 573 MiB，约为常见 16 位格式的六分之一。没有显卡的笔记本也能跑。</p>
     <div class="cards">
-      <div><h3>专为一个模型写的引擎</h3><p>用 Rust 从头写成，不带通用框架。针对 AVX-512、AVX-VNNI 和 AVX2 各有一套计算代码，自动选最快的。</p></div>
+      <div><h3>所有语言用同一个模型</h3><p>能读 60 多种语言，译成其中 14 种。换一种语言，不用再下载别的。</p></div>
+      <div><h3>大小可以自己选</h3><p>同一个模型的 1.25、4、6、8 位版本也能用。最小的译单句更快，但习语更容易译错；大的更慢。</p></div>
+      <div><h3>X-ASR：字幕用</h3><p>人还在说，就把中文和英文写下来。</p></div>
+      <div><h3>SenseVoice Small：字幕用</h3><p>来自阿里巴巴的 FunASR。负责日语和韩语，也帮忙判断说的是哪种语言。</p></div>
+    </div>
+    <p class="soft">Sokuvert 与腾讯、阿里巴巴没有关联。模型另外下载，<a href="https://github.com/rexllz/sokuvert/blob/main/README.zh.md#许可">各有自己的许可</a>。</p>
+  </section>
+  <section id="engine">
+    <h2>引擎：用 Rust 专为这一个模型写</h2>
+    <p>用 Rust 从头写成，不带通用框架。事先知道是哪个模型，每一步都能照着它来写。</p>
+    <div class="cards">
+      <div><h3>按你的处理器选代码</h3><p>针对 AVX-512、AVX-VNNI 和 AVX2 各有一套计算代码，自动选最快的。2300 个词，用 AVX-512 要 4.0 秒，用 AVX2 要 6.7 秒。</p></div>
+      <div><h3>少跑几趟内存</h3><p>每写一个词，都要读约 440 MB 权重，慢就慢在读内存。所以权重按读取顺序排好，几个词共用一趟。</p></div>
+      <div><h3>先粗看，再细算</h3><p>下一个词要从 120,818 个里选。先粗略比一遍，只把最好的 256 个算准。拿四种语言的 5,800 个词测过，正确的那个每次都在前 126 名里。</p></div>
       <div><h3>打字时只算改动的部分</h3><p>没变的文字不重新读，还会参考上一次的译文来猜后面的词，猜错就丢掉，不影响结果。</p></div>
       <div><h3>长文分成八段同时翻译</h3><p>2300 个词约 4 秒译完，第一批译文仍然马上出现。</p></div>
       <div><h3>没启动也几乎不用等</h3><p>后台程序还没运行时，第一次翻译 0.13 秒就出字，所以不必开机常驻。</p></div>
     </div>
-    <p class="soft">在一台 Ryzen 9 9955HX 笔记本上测得，英语译成中文。<a href="https://github.com/rexllz/sokuvert/blob/main/README.zh.md#速度">较旧的处理器</a>会慢一些，用 <code>sokuvert bench</code> 可以测你的电脑。</p>
+    <p class="soft"><a href="https://github.com/rexllz/sokuvert/blob/main/docs/engine.md">引擎怎么工作（英文） ↗</a></p>
   </section>
 
   <section id="offline">
