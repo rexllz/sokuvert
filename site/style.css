@@ -80,12 +80,12 @@ footer span { margin-right: auto }
   footer span { flex-basis: 100% }
 }
 
-/* The six reasons under the title, and what each of them means further down. */
-.facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; margin: 0 0 52px; background: var(--line); border: 1px solid var(--line); border-radius: 14px; overflow: hidden }
-.facts a { display: flex; flex-direction: column; padding: 22px 24px 24px; color: inherit; background: #fbf9f4; text-decoration: none }
+/* The reasons under the title, and what each of them means further down. */
+.facts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; margin: 0 0 52px; background: var(--line); border: 1px solid var(--line); border-radius: 14px; overflow: hidden }
+.facts a { display: flex; flex-direction: column; padding: 20px 20px 22px; color: inherit; background: #fbf9f4; text-decoration: none }
 .facts a:hover { background: var(--mark) }
 .facts b { color: var(--blue); font-size: 15px }
-.facts strong { margin: 4px 0 6px; font-size: 32px; line-height: 1.2; letter-spacing: -.01em }
+.facts strong { margin: 4px 0 6px; font-size: 25px; line-height: 1.2; letter-spacing: -.01em }
 .facts span { color: var(--soft); font-size: 15px; line-height: 1.5 }
 .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px 32px; margin-top: 32px }
 .cards.four { grid-template-columns: repeat(2, 1fr) }
@@ -99,16 +99,19 @@ footer span { margin-right: auto }
 .wall { display: flex; flex-wrap: wrap; gap: 10px; margin: 28px 0 0; padding: 0; max-width: none; list-style: none }
 .wall li { margin: 0; padding: 7px 12px 8px; background: var(--mark); border-radius: 4px }
 .wall small { display: block; color: var(--soft); font-size: 13px; line-height: 1.3 }
+.wide { margin: 30px 0 0 }
+.wide img { display: block; width: 100%; height: auto }
 .result { display: inline-block; margin-top: 18px; padding: 9px 16px; color: #e8e8ea; background: var(--panel); border-radius: 9px }
 pre .dim { color: #9d9a92 }
 pre .hot { color: #a9c7f7 }
 section > .two:first-of-type { margin-top: 34px }
 
+@media (max-width: 960px) { .facts { grid-template-columns: 1fr 1fr } }
 @media (max-width: 700px) {
-  .facts, .cards, .cards.four { grid-template-columns: 1fr }
-  .facts { grid-template-columns: 1fr 1fr; margin-bottom: 36px }
+  .cards, .cards.four { grid-template-columns: 1fr }
+  .facts { margin-bottom: 36px }
   .facts a { padding: 16px }
-  .facts strong { font-size: 24px }
+  .facts strong { font-size: 23px }
   .cards { gap: 22px }
   .out div { grid-template-columns: 1fr }
   .wall { gap: 7px }

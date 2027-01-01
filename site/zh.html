@@ -30,6 +30,7 @@
   <nav>
     <a href="#speed">速度</a>
     <a href="#languages">语言</a>
+    <a href="#subtitles">字幕</a>
     <a href="#details">细节</a>
     <a href="#install">安装</a>
     <a href="index.html" lang="en" hreflang="en">English</a>
@@ -48,8 +49,10 @@
     <a href="#offline"><b>离线</b><strong>0 上传</strong><span>文字、声音和译文都不离开你的电脑</span></a>
     <a href="#quality"><b>准确</b><strong>腾讯 Hy‑MT3</strong><span>2026 年的专用翻译模型，18 亿参数，只为翻译训练</span></a>
     <a href="#languages"><b>超多语言</b><strong>60 多种</strong><span>都能读懂，自动识别，能译成其中 14 种</span></a>
+    <a href="#subtitles"><b>实时字幕</b><strong>4 种语音</strong><span>听懂中、英、日、韩语，边说边译成你的语言</span></a>
     <a href="#ready"><b>拿来就用</b><strong>1 条命令</strong><span>下载模型，认出你的语言，不用写配置</span></a>
     <a href="#keys"><b>快捷键自己定</b><strong>不抢按键</strong><span>用哪个键你来选，被占用会告诉你</span></a>
+    <a href="#ready"><b>小巧</b><strong>3.2 MB</strong><span>程序的下载大小，模型另外 573 MiB；待命时约占 7 MB 内存</span></a>
   </div>
 
   <figure class="demo">
@@ -160,15 +163,25 @@ $ sokuvert set shortcut Alt+Q
     </div>
   </section>
 
-  <section id="more">
-    <h2>不只是选中翻译</h2>
-    <div class="two">
-      <div><h3>边打字边翻译</h3><p>第二个快捷键打开输入框，支持输入法。写中文，出英文，按回车就复制。</p></div>
-      <img src="typing.png" width="1336" height="323" alt="输入框里是一句中文，下面是英文译文">
+  <section id="subtitles">
+    <h2>实时字幕：电脑在放什么，就译什么</h2>
+    <p>视频、游戏、通话都行，不管来自哪个程序。字幕每半秒更新一次，人还在说，译文就已经出来了。同样离线。</p>
+    <figure class="wide"><img src="captions.png" width="1010" height="190" alt="深色字幕条里的两行中文字幕"><figcaption>片段来自 1940 年的电影《女友礼拜五》。</figcaption></figure>
+    <div class="cards">
+      <div><h3>自动听出语言</h3><p>中文、英语、日语和韩语都不用先选。中途换了语言，通常二到四秒就能跟上。</p></div>
+      <div><h3>调低音量也能听</h3><p>听的是电脑放出的声音，不是麦克风。有多个声音输出时，可以指定听哪一个。</p></div>
+      <div><h3>不用管它</h3><p>五秒没人说话就隐藏，有人说话再出现。15 分钟没有声音，就自己结束。</p></div>
     </div>
+    <pre><code>$ sokuvert setup captions
+$ sokuvert set shortcut-captions Alt+Y</code></pre>
+    <p class="soft">语音模型只下载一次，359 MiB。人名和游戏术语常常译错，字幕条会挡住视频自带的字幕。目前只在 niri 上测试过，GNOME 不支持。</p>
+  </section>
+
+  <section id="typing">
+    <h2>打字翻译：写中文，直接出英文</h2>
     <div class="two">
-      <div><h3>给任何声音加字幕</h3><p>电脑正在播放的声音都行，不管来自哪个程序。自动听出中文、英语、日语还是韩语，边说边译，同样离线。</p></div>
-      <figure><img src="captions.png" width="1010" height="190" alt="深色字幕条里的两行中文字幕"><figcaption>片段来自 1940 年的电影《女友礼拜五》。</figcaption></figure>
+      <div><h3>边打字边翻译</h3><p>第二个快捷键打开输入框，支持输入法，按回车就复制译文。想写日语，运行 <code>sokuvert language zh ja</code>。</p></div>
+      <img src="typing.png" width="1336" height="323" alt="输入框里是一句中文，下面是英文译文">
     </div>
   </section>
 
@@ -179,7 +192,7 @@ $ sokuvert set shortcut Alt+Q
       <div><h3>断行会先接好</h3><p>终端和邮件里被折成几行的句子，接起来再翻译，列表和段落保持原样。</p></div>
       <div><h3>想关就关</h3><p>点别处、按 Esc 或再按一次快捷键都行。长译文可以用滚轮翻。</p></div>
       <div><h3>图标懂得回避</h3><p>不打扰双击和三击。选中自己的语言、网址、路径或代码里的名字时不出现。</p></div>
-      <div><h3>字幕不挡操作</h3><p>鼠标可以穿过字幕条点到下面的窗口。五秒没人说话就隐藏，有人说话再出现。</p></div>
+      <div><h3>字幕不挡操作</h3><p>鼠标可以穿过字幕条，照常点到下面的窗口。</p></div>
       <div><h3>内存用完就还</h3><p>15 分钟不用，自动释放模型。开着图标待命时，只占约 7 MB。</p></div>
       <div><h3>终端里也能用</h3><p><code>cat notes.txt | sokuvert print</code> 直接翻译文件，<code>--to fr</code> 临时换一种语言。</p></div>
       <div><h3>设置一条命令就改</h3><p>字号、颜色、停留时间、字幕规则都能用 <code>sokuvert set</code> 改，写 <code>default</code> 就恢复。</p></div>
@@ -194,7 +207,7 @@ $ sokuvert set shortcut Alt+Q
     <h2>使用前请了解</h2>
     <ul>
       <li><strong>内容不会离开你的电脑。</strong>只有 <code>sokuvert setup</code> 下载模型时需要联网。</li>
-      <li><strong>需要一些空间：</strong>硬盘 610 MB，内存约 470 MB，翻译长文时最多 800 MB。字幕另外需要 359 MiB 硬盘空间，开着时内存约 1 GB，最多 1.3 GB。15 分钟不用，程序会自动退出；开着图标时则留着待命，约占 7 MB。</li>
+      <li><strong>需要一些空间：</strong>硬盘 610 MB，内存约 470 MB，翻译长文时最多 800 MB。字幕另外需要约 415 MB 硬盘空间，开着时内存约 1 GB，最多 1.3 GB。15 分钟不用，程序会自动退出；开着图标时则留着待命，约占 7 MB。</li>
       <li><strong>译文可能有错。</strong>日常文字、技术文档和聊天消息译得不错，人名、习语以及游戏和行业术语经常出错。重要的内容请核对。</li>
       <li><strong>需要 Wayland。</strong>niri、KDE Plasma、sway 和 GNOME 都能翻译。GNOME 没有图标和字幕，niri 以外的桌面没有测试过字幕。<a href="https://github.com/rexllz/sokuvert/blob/main/README.zh.md#桌面">详细说明</a></li>
     </ul>

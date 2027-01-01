@@ -33,6 +33,7 @@ Read text in another language without leaving the program you are in.
 | **Ready to use** | One command gets the model and takes the language of your desktop as yours. |
 | **Your keys** | You choose the [shortcuts](#use-it), and it says if one is taken. Or click an icon next to the text. |
 | **Subtitles** | Shows what the computer plays in your language, [while people speak](#subtitles). |
+| **Small** | The program is a download of 3.2 MB. Waiting for you takes about 7 MB of memory. |
 
 <p align="center">
   <picture>
@@ -153,6 +154,17 @@ language. sokuvert notices by itself whether somebody speaks Chinese, English, J
 end it, or let it end by itself after 15 minutes without any sound. Other languages do not have subtitles yet.
 
 <p align="center"><img src="site/captions.png" alt="Two lines of Chinese subtitles in a dark bar" width="640"></p>
+
+### Small things that help
+
+- Click before the translation is complete, and it is copied as soon as it is.
+- Sentences that a terminal or a mail broke into lines are joined first. Lists and paragraphs stay.
+- Long translations scroll with the wheel.
+- `cat notes.txt | sokuvert print` translates a file.
+- Clicks go through the subtitles. They hide while nobody speaks.
+- The colors follow your dark or light theme. `sokuvert set` lists this and everything else you can change, such as the size
+  of the text.
+- `sokuvert status` tells what is missing and which command comes next.
 
 ### Desktops
 

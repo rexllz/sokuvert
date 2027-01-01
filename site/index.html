@@ -30,6 +30,7 @@
   <nav>
     <a href="#speed">Speed</a>
     <a href="#languages">Languages</a>
+    <a href="#subtitles">Subtitles</a>
     <a href="#details">Details</a>
     <a href="#install">Install</a>
     <a href="zh.html" lang="zh-Hans" hreflang="zh-Hans">简体中文</a>
@@ -48,8 +49,10 @@
     <a href="#offline"><b>Offline</b><strong>0 uploads</strong><span>Text, sound and translations stay on your computer</span></a>
     <a href="#quality"><b>Accurate</b><strong>Tencent Hy‑MT3</strong><span>A model of 2026 made only for translating, with 1.8 billion parameters</span></a>
     <a href="#languages"><b>Many languages</b><strong>reads 60+</strong><span>noticed by itself, and translates into 14 of them</span></a>
+    <a href="#subtitles"><b>Live subtitles</b><strong>hears 4</strong><span>Chinese, English, Japanese and Korean, in your language while people speak</span></a>
     <a href="#ready"><b>Ready to use</b><strong>1 command</strong><span>gets the model and knows your language</span></a>
     <a href="#keys"><b>Your keys</b><strong>none taken</strong><span>You choose them, and it says if one is in use</span></a>
+    <a href="#ready"><b>Small</b><strong>3.2 MB</strong><span>to download, and 573 MiB for the model. Waiting takes about 7 MB of memory</span></a>
   </div>
 
   <figure class="demo">
@@ -160,15 +163,25 @@ $ sokuvert set shortcut Alt+Q
     </div>
   </section>
 
-  <section id="more">
-    <h2>More than selected text</h2>
-    <div class="two">
-      <div><h3>Translate while you type</h3><p>A second shortcut opens a field that works with input methods. Write in your language, and Enter copies it in the other.</p></div>
-      <img src="typing.png" width="1336" height="323" alt="A Chinese sentence in the typing field with its English translation below">
+  <section id="subtitles">
+    <h2>Live subtitles for whatever your computer plays</h2>
+    <p>Videos, games and calls, from any program. The subtitles are renewed every half second, so the translation is there while people still speak. Offline too.</p>
+    <figure class="wide"><img src="captions.png" width="1010" height="190" alt="Two lines of Chinese subtitles in a dark bar"><figcaption>From the film <cite>His Girl Friday</cite>, 1940.</figcaption></figure>
+    <div class="cards">
+      <div><h3>It hears which language</h3><p>Chinese, English, Japanese and Korean, without choosing. If the language changes, it usually follows within two to four seconds.</p></div>
+      <div><h3>Works at low volume</h3><p>It hears what the computer plays, not the microphone. With several sound outputs, you can name the one to listen to.</p></div>
+      <div><h3>Comes and goes by itself</h3><p>It hides after five seconds without speech and comes back when somebody speaks. After 15 minutes without sound it ends.</p></div>
     </div>
+    <pre><code>$ sokuvert setup captions
+$ sokuvert set shortcut-captions Alt+Y</code></pre>
+    <p class="soft">The speech models are downloaded once, 359 MiB. Names and terms from games are often wrong, and the bar covers subtitles that a video shows itself. Only tested on niri so far, and not possible on GNOME.</p>
+  </section>
+
+  <section id="typing">
+    <h2>Write in your language, send it in another</h2>
     <div class="two">
-      <div><h3>Subtitles for any sound</h3><p>Whatever the computer plays, from any program. It hears by itself whether it is Chinese, English, Japanese or Korean, and translates while people speak. Offline too.</p></div>
-      <figure><img src="captions.png" width="1010" height="190" alt="Two lines of Chinese subtitles in a dark bar"><figcaption>From the film <cite>His Girl Friday</cite>, 1940.</figcaption></figure>
+      <div><h3>Translate while you type</h3><p>A second shortcut opens a field that works with input methods. Enter copies the translation. To write Spanish, run <code>sokuvert language en es</code>.</p></div>
+      <img src="typing.png" width="1336" height="323" alt="A Chinese sentence in the typing field with its English translation below">
     </div>
   </section>
 
@@ -179,7 +192,7 @@ $ sokuvert set shortcut Alt+Q
       <div><h3>Broken lines are joined</h3><p>Sentences that a terminal or a mail broke into lines are put together first. Lists and paragraphs stay.</p></div>
       <div><h3>Easy to close</h3><p>Click elsewhere, press Esc or the same shortcut again. Long translations scroll with the wheel.</p></div>
       <div><h3>An icon with manners</h3><p>It leaves double and triple clicks alone, and stays away from your own language, addresses, paths and names in code.</p></div>
-      <div><h3>Subtitles out of the way</h3><p>Clicks go through the bar. It hides after five seconds without speech and comes back when somebody speaks.</p></div>
+      <div><h3>Subtitles out of the way</h3><p>Clicks go through the bar to the window below, as if it was not there.</p></div>
       <div><h3>Memory comes back</h3><p>After 15 minutes without use the model is freed. Waiting with the icon takes about 7 MB.</p></div>
       <div><h3>At home in a terminal</h3><p><code>cat notes.txt | sokuvert print</code> translates a file, and <code>--to fr</code> picks another language once.</p></div>
       <div><h3>Every setting is a command</h3><p>Size, colors, times and subtitles change with <code>sokuvert set</code>, and <code>default</code> brings them back.</p></div>
@@ -194,7 +207,7 @@ $ sokuvert set shortcut Alt+Q
     <h2>What to know before</h2>
     <ul>
       <li><strong>Nothing leaves your computer.</strong> Only <code>sokuvert setup</code> uses the network, to download the models.</li>
-      <li><strong>It needs some room:</strong> 610 MB on disk and about 470 MB of memory, up to 800 MB during a long text. Subtitles need 359 MiB more on disk. While they are on, they need about 1 GB of memory, 1.3 GB at most. After 15 minutes without use the program ends by itself, or waits with about 7 MB if the icon is on.</li>
+      <li><strong>It needs some room:</strong> 610 MB on disk and about 470 MB of memory, up to 800 MB during a long text. Subtitles need about 415 MB more on disk. While they are on, they need about 1 GB of memory, 1.3 GB at most. After 15 minutes without use the program ends by itself, or waits with about 7 MB if the icon is on.</li>
       <li><strong>It can be wrong.</strong> Everyday text, documentation and messages come out well. Names, idioms and special terms from games or trades often do not. Check anything that matters.</li>
       <li><strong>It needs Wayland.</strong> Translation works on niri, KDE Plasma, sway and GNOME. GNOME has neither the icon nor subtitles, and outside niri subtitles are not tested. <a href="https://github.com/rexllz/sokuvert#desktops">Details</a></li>
     </ul>
