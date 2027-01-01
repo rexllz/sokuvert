@@ -287,8 +287,14 @@ impl App {
         let selected = (!typing).then(|| self.read(self.primary.clone()));
         if let (Some(Ok(text)), Some(other)) = (&selected, &self.config.other)
             && self.config.route(text).is_err()
-            && let Ok(mut command) = Command::new("sh").args(["-c", other]).stdin(Stdio::null()).spawn()
         {
+            let mut command = Command::new("sh");
+            crate::ALLOCATOR
+                .iter()
+                .for_each(|(name, _)| _ = command.env_remove(name));
+            let Ok(mut command) = command.args(["-c", other]).stdin(Stdio::null()).spawn() else {
+                return;
+            };
             std::thread::spawn(move || command.wait());
             return;
         }

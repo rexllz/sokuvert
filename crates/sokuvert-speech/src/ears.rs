@@ -7,22 +7,25 @@
 use crate::speech::{clear, is_silent};
 use crate::{RATE, Recognizer, Res, SenseVoice, Speech, Token};
 use rten::ThreadPool;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// How much of the last sound is kept to find out its language, and how much is needed for it.
+/// How much of the last sound is kept to find out its language, and how much is needed for it, with and without a doubt.
 const KEPT: usize = 5 * RATE;
 const ENOUGH: usize = 5 * RATE / 2;
+const ENOUGH_IN_DOUBT: usize = 3 * RATE / 2;
 /// After this long without any sound, somebody else may speak.
 const NEW: usize = 3 * RATE;
 /// The language is checked this often, even without a reason.
 const ALWAYS: usize = 30 * RATE;
-/// If a check found nothing and the doubt stays, the next check waits, each time twice as long.
-const FIRST_WAIT: usize = 2 * RATE;
+/// If a check found nothing and the same doubt stays, the next check waits, each time twice as long.
+const FIRST_WAIT: usize = RATE;
 const LONGEST_WAIT: usize = 10 * RATE;
 /// The quick model is unsure if it gives its words a lower chance than this on average. With Chinese and English that
 /// happens in one of twenty pieces of 4 seconds, with Japanese and Korean always.
 const UNSURE: f32 = 0.75;
+/// Only words from this last part of the sound count, because the sentence may have begun in another language.
+const RECENT: usize = 7 * RATE / 2;
 /// Fewer words than this say nothing about that, and after this much sound with so few, something is wrong.
 const FEW: usize = 3;
 const WORDLESS: usize = 3 * RATE;
@@ -52,8 +55,22 @@ struct Other {
     languages: Vec<String>,
 }
 
+/// Why the quick model may be the wrong one.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Doubt {
+    #[default]
+    None,
+    /// There is sound, but it finds no words in it.
+    Wordless,
+    /// It finds words, but gives them a low chance.
+    Unsure,
+}
+
 pub struct Ears {
-    quick: Recognizer,
+    /// The quick model, which makes room while the other one listens, and its folder.
+    quick: Option<Recognizer>,
+    folder: PathBuf,
+    pool: Arc<ThreadPool>,
     other: Option<Other>,
     speech: Speech,
     watch: Watch,
@@ -71,6 +88,9 @@ struct Watch {
     /// Samples since the last check, if there was one since the silence.
     checked: Option<usize>,
     wait: usize,
+    doubt: Doubt,
+    /// A check after this doubt began found nothing, so the words are shown all the same.
+    cleared: bool,
     /// Another language was found once. Nothing is shown until that is clear.
     suspect: bool,
     held: Vec<String>,
@@ -92,11 +112,12 @@ impl Watch {
         }
     }
 
-    fn is_due(&mut self, doubt: bool) -> bool {
-        if !doubt {
-            self.wait = 0;
+    fn is_due(&mut self, doubt: Doubt) -> bool {
+        if doubt != self.doubt {
+            (self.doubt, self.wait, self.cleared) = (doubt, 0, false);
         }
-        self.sound >= ENOUGH
+        let doubt = doubt != Doubt::None;
+        self.sound >= if doubt { ENOUGH_IN_DOUBT } else { ENOUGH }
             && self.silence == 0
             && self
                 .checked
@@ -104,12 +125,12 @@ impl Watch {
     }
 
     /// Takes the result of a check. True if the other model has to go on.
-    fn decide(&mut self, other: bool, doubt: bool) -> bool {
+    fn decide(&mut self, other: bool) -> bool {
         self.checked = Some(0);
-        if other && (doubt || self.suspect) {
+        if other && (self.doubt != Doubt::None || self.suspect) {
             return true;
         }
-        self.suspect = other;
+        (self.suspect, self.cleared) = (other, !other);
         self.wait = if other {
             0
         } else {
@@ -117,13 +138,29 @@ impl Watch {
         };
         false
     }
+
+    /// Whether the words of the quick model may be nonsense.
+    fn hides(&self) -> bool {
+        self.suspect || self.doubt == Doubt::Unsure && !self.cleared
+    }
 }
 
-fn is_doubtful(tokens: &[Token], sound: usize) -> bool {
-    if tokens.len() < FEW {
-        return sound >= WORDLESS;
+/// Looks at what the quick model found in `length` samples. `sound` is how long there was sound without a break.
+fn doubt(tokens: &[Token], length: usize, sound: usize) -> Doubt {
+    let recent = tokens.iter().filter(|t| t.at + RECENT >= length);
+    let (count, sum) = recent.fold((0, 0.0), |(count, sum), t| (count + 1, sum + t.sure));
+    if count < FEW {
+        return if sound >= WORDLESS {
+            Doubt::Wordless
+        } else {
+            Doubt::None
+        };
     }
-    tokens.iter().map(|t| t.sure).sum::<f32>() / (tokens.len() as f32) < UNSURE
+    if sum / (count as f32) < UNSURE {
+        Doubt::Unsure
+    } else {
+        Doubt::None
+    }
 }
 
 fn letters(tokens: &[Token]) -> usize {
@@ -144,7 +181,9 @@ impl Ears {
         });
         Ok(Self {
             other: other.transpose()?,
-            quick: Recognizer::load(quick, pool)?,
+            quick: Some(Recognizer::load(quick, pool.clone())?),
+            folder: quick.into(),
+            pool,
             speech: Speech::default(),
             watch: Watch::default(),
             back: None,
@@ -156,28 +195,32 @@ impl Ears {
         if self.back.is_some() {
             return self.go_on_with_other(more);
         }
-        let mut doubt = false;
+        let quick = match &mut self.quick {
+            Some(quick) => quick,
+            none => none.insert(Recognizer::load(&self.folder, self.pool.clone())?),
+        };
+        let mut doubts = Doubt::None;
         self.watch.take(more);
         let sound = self.watch.sound;
         let heard = self.speech.go_on(more, |s| {
-            let tokens = self.quick.hear(s)?;
-            doubt = is_doubtful(&tokens, sound);
+            let tokens = quick.hear(s)?;
+            doubts = doubt(&tokens, s.len(), sound);
             Ok(tokens)
         })?;
         let Some(other) = &self.other else {
             return Ok(News::quick(heard.ended, heard.open));
         };
         self.watch.held.extend(heard.ended);
-        if self.watch.is_due(doubt) {
+        if self.watch.is_due(doubts) {
             let (language, tokens) = other.model.hear(&clear(&self.watch.recent))?;
             let found = other.languages.contains(&language) && letters(&tokens) > LETTERS;
-            if self.watch.decide(found, doubt) {
+            if self.watch.decide(found) {
                 let recent = std::mem::take(&mut self.watch).recent;
-                (self.speech, self.back) = (Speech::default(), Some(0));
+                (self.speech, self.back, self.quick) = (Speech::default(), Some(0), None);
                 return self.go_on_with_other(&recent);
             }
         }
-        if self.watch.suspect {
+        if self.watch.hides() {
             return Ok(News::default());
         }
         Ok(News::quick(std::mem::take(&mut self.watch.held), heard.open))
@@ -229,58 +272,100 @@ mod tests {
     #[test]
     fn checks_when_somebody_begins_and_then_rarely() {
         let mut w = Watch::default();
-        hear(&mut w, 4);
-        assert!(!w.is_due(true), "two seconds are not enough");
+        hear(&mut w, 2);
+        assert!(!w.is_due(Doubt::Unsure), "one second is not enough");
         hear(&mut w, 1);
-        assert!(w.is_due(false));
-        assert!(!w.decide(false, false));
-        hear(&mut w, 3);
-        assert!(!w.is_due(true));
+        assert!(w.is_due(Doubt::Unsure) && !w.is_due(Doubt::None));
+        hear(&mut w, 2);
+        assert!(w.is_due(Doubt::None));
+        assert!(!w.decide(false));
         hear(&mut w, 1);
-        assert!(w.is_due(true) && !w.is_due(false), "a doubt is enough after a while");
-        w.decide(false, true);
-        hear(&mut w, 4);
-        assert!(w.is_due(true), "the doubt was gone in between");
-        w.decide(false, true);
-        hear(&mut w, 4);
-        assert!(!w.is_due(true), "the same doubt waits longer");
-        hear(&mut w, 56);
-        assert!(w.is_due(false));
+        assert!(!w.is_due(Doubt::Unsure));
+        hear(&mut w, 1);
+        assert!(
+            w.is_due(Doubt::Unsure) && !w.is_due(Doubt::None),
+            "a doubt is enough after a second"
+        );
+        hear(&mut w, 57);
+        assert!(!w.is_due(Doubt::None));
+        hear(&mut w, 1);
+        assert!(w.is_due(Doubt::None));
         assert!(w.recent.len() == KEPT);
-        w.decide(false, false);
+        w.decide(false);
         (0..6).for_each(|_| w.take(&[0.0; RATE / 2]));
         hear(&mut w, 5);
-        assert!(w.is_due(false), "after a silence somebody else may speak");
+        assert!(w.is_due(Doubt::None), "after a silence somebody else may speak");
+    }
+
+    #[test]
+    fn the_same_doubt_waits_longer_each_time() {
+        let mut w = Watch::default();
+        let mut checks = Vec::new();
+        for half in 1..=60 {
+            hear(&mut w, 1);
+            if w.is_due(Doubt::Wordless) {
+                w.decide(false);
+                checks.push(half);
+            }
+        }
+        assert_eq!(checks, [3, 5, 9, 17, 33, 53]);
+        assert!(
+            w.is_due(Doubt::Unsure) || {
+                hear(&mut w, 2);
+                w.is_due(Doubt::Unsure)
+            },
+            "music before speech delays nothing"
+        );
     }
 
     #[test]
     fn one_finding_needs_a_doubt_or_a_second_one() {
-        assert!(Watch::default().decide(true, true));
         let mut w = Watch::default();
         hear(&mut w, 5);
-        assert!(!w.decide(true, false) && w.suspect);
-        hear(&mut w, 2);
-        assert!(w.is_due(false));
-        assert!(w.decide(true, false));
+        assert!(w.is_due(Doubt::Unsure) && w.decide(true));
         let mut w = Watch::default();
-        w.decide(true, false);
-        assert!(!w.decide(false, false) && !w.suspect);
+        hear(&mut w, 5);
+        assert!(w.is_due(Doubt::None) && !w.decide(true) && w.hides());
+        hear(&mut w, 2);
+        assert!(w.is_due(Doubt::None));
+        assert!(w.decide(true));
+        let mut w = Watch::default();
+        w.decide(true);
+        assert!(!w.decide(false) && !w.hides());
+    }
+
+    #[test]
+    fn doubtful_words_are_hidden_until_a_check() {
+        let mut w = Watch::default();
+        hear(&mut w, 5);
+        w.is_due(Doubt::Wordless);
+        assert!(!w.hides());
+        w.is_due(Doubt::Unsure);
+        assert!(w.hides());
+        w.decide(false);
+        w.is_due(Doubt::Unsure);
+        assert!(!w.hides(), "the check found nothing else");
     }
 
     #[test]
     fn doubts_are_low_chances_or_missing_words() {
-        let tokens = |sure: &[f32]| -> Vec<Token> {
+        let said = |sure: &[f32], at| -> Vec<Token> {
             let token = |&sure: &f32| Token {
                 text: "a".into(),
                 starts: true,
-                at: 0,
+                at,
                 sure,
             };
             sure.iter().map(token).collect()
         };
-        assert!(!is_doubtful(&tokens(&[0.9, 0.6, 0.9]), WORDLESS));
-        assert!(is_doubtful(&tokens(&[0.9, 0.5, 0.6]), 0));
-        assert!(!is_doubtful(&tokens(&[0.1]), WORDLESS - 1));
-        assert!(is_doubtful(&[], WORDLESS));
+        assert_eq!(doubt(&said(&[0.9, 0.6, 0.9], 0), 0, WORDLESS), Doubt::None);
+        assert_eq!(doubt(&said(&[0.9, 0.5, 0.6], 0), 0, 0), Doubt::Unsure);
+        assert_eq!(doubt(&said(&[0.1], 0), 0, WORDLESS - 1), Doubt::None);
+        assert_eq!(doubt(&[], 0, WORDLESS), Doubt::Wordless);
+        // What was clear some seconds ago says nothing about now.
+        let long = 6 * RATE;
+        let all = [said(&[0.9; 9], RATE), said(&[0.5; 3], long)].concat();
+        assert_eq!(doubt(&all, long, long), Doubt::Unsure);
+        assert_eq!(doubt(&all[..9], long, long), Doubt::Wordless);
     }
 }

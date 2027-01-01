@@ -40,8 +40,8 @@ last use.
 
 ## Subtitles
 
-Subtitles need `pw-record`, which is part of PipeWire. They follow the usual sound output and do not use
-the microphone. Turn the volume down if you like, but a muted output may have nothing to listen to. Clicks go through the bar. It disappears after five seconds without speech.
+Subtitles need `pw-record`, which is part of PipeWire. They hear everything that the usual sound output plays,
+from any program, and do not use the microphone. Turn the volume down if you like, but a muted output may have nothing to listen to. Clicks go through the bar. It disappears after five seconds without speech.
 
 After `sokuvert setup ja ko`, subtitles also understand Japanese and Korean. The order of the two setup commands does not
 matter. The quick model for Chinese and English goes on listening. The second one is only asked which language it hears

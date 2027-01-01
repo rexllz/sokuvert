@@ -47,6 +47,8 @@ pub struct Captions {
     open: Said,
     asked: Option<Asked>,
     asked_at: Option<Instant>,
+    /// Somebody speaks another language, so the small model is not needed.
+    other: bool,
     /// Translation of the last sentence, and of the current one together with its text.
     past: String,
     live: String,
@@ -72,6 +74,7 @@ impl Captions {
             open: Said::default(),
             asked: None,
             asked_at: None,
+            other: false,
             past: String::new(),
             live: String::new(),
             live_of: Said::default(),
@@ -157,6 +160,13 @@ impl Captions {
 
     /// Asks for the next translation. Returns when to try again.
     fn ask(&mut self, worker: &Worker, config: &Config) -> Option<Instant> {
+        let other = self.open.language.is_some();
+        if other && !self.other {
+            worker.keep_small(false);
+        }
+        if !self.open.text.is_empty() {
+            self.other = other;
+        }
         let ask = |said: &Said| {
             let route = config.route_speech(&said.text, said.language.as_deref());
             worker.ask(said.text.clone(), route)
@@ -175,11 +185,7 @@ impl Captions {
         if self.asked.is_some() || self.open == self.live_of || !is_worth_it(&self.open.text) {
             return None;
         }
-        let again = if self.open.language.is_some() {
-            AGAIN_LARGE
-        } else {
-            AGAIN
-        };
+        let again = if other { AGAIN_LARGE } else { AGAIN };
         let next = self.asked_at.map(|t| t + again).filter(|&t| t > Instant::now());
         if next.is_none() {
             let said = self.open.clone();
@@ -253,6 +259,9 @@ impl App {
             captions.hide();
             if captions.asked.is_some() {
                 self.worker.cancel();
+            }
+            if captions.other {
+                self.worker.keep_small(true);
             }
             self.used = Instant::now();
             return;

@@ -118,7 +118,7 @@ something up. Two things are hard to tell apart:
 
 Subtitles follow clear speech well, also with music behind it. They get names wrong, and can miss words when several
 people talk at once or it is loud. The line that is still spoken changes until the sentence is over. When the language
-changes, it takes a few seconds until the subtitles follow. Songs and short calls can be missed then.
+changes, the subtitles usually follow within two to four seconds. Songs and short calls can be missed then.
 
 ## How fast it is
 
@@ -146,7 +146,8 @@ Your numbers depend mostly on how fast the processor can read its memory.
 The model for other languages needs 1.4 GB of memory while it is in use, and is freed five minutes later.
 
 While subtitles are on, they keep about one processor core busy and need about 600 MB of memory. Being ready for
-Japanese and Korean adds about 270 MB. While somebody speaks one of them, it is two to three cores and 2.3 GB.
+Japanese and Korean adds about 240 MB. While somebody speaks one of them, it is two to three cores and 1.7 GB, most of
+it the large translation model.
 
 ## Help and contributing
 

@@ -26,6 +26,8 @@ enum Request {
     Translate(u64, String, Route),
     /// Free the memory of the models. The next translation loads what it needs again.
     Rest,
+    /// The same for the small model only, or load it again.
+    Small(bool),
 }
 
 struct Shared {
@@ -82,6 +84,11 @@ impl Worker {
 
     pub fn rest(&self) {
         let _ = self.requests.send(Request::Rest);
+    }
+
+    /// Frees the small model while nothing needs it, or loads it so that the next translation is quick.
+    pub fn keep_small(&self, keep: bool) {
+        let _ = self.requests.send(Request::Small(keep));
     }
 
     /// Becomes readable when there is something new in `answer`.
@@ -151,9 +158,20 @@ fn work(mut models: Models, inbox: mpsc::Receiver<Request>, shared: &Shared) {
                 Err(mpsc::RecvError) => return,
             },
         };
-        let Request::Translate(id, text, route) = request else {
-            (models.small.1, models.large.1) = (None, None);
-            continue;
+        let (id, text, route) = match request {
+            Request::Translate(id, text, route) => (id, text, route),
+            Request::Rest => {
+                (models.small.1, models.large.1) = (None, None);
+                continue;
+            }
+            Request::Small(false) => {
+                models.small.1 = None;
+                continue;
+            }
+            Request::Small(true) => {
+                let _ = models.get(false); // An error comes up again with the next translation.
+                continue;
+            }
         };
         let current = || shared.latest.load(SeqCst) == id;
         if !current() {

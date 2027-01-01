@@ -44,6 +44,10 @@ Translate between Chinese and English, offline. Other languages can be added.
 In the panel: click the text to copy it, click elsewhere or press Esc to close.
 ";
 
+/// Settings of glibc for the background program. Otherwise it keeps memory aside for every thread, and freed blocks of
+/// the speech models, together up to 200 MB. It is not faster with that.
+pub const ALLOCATOR: [(&str, &str); 2] = [("MALLOC_ARENA_MAX", "1"), ("MALLOC_MMAP_THRESHOLD_", "1048576")];
+
 fn socket() -> Res<PathBuf> {
     Ok(PathBuf::from(env::var_os("XDG_RUNTIME_DIR").ok_or("XDG_RUNTIME_DIR is not set")?).join("sokuvert.sock"))
 }
@@ -75,6 +79,7 @@ fn show(order: Order) -> Res<()> {
     let mut serve = Command::new(env::current_exe()?);
     serve
         .arg("serve")
+        .envs(ALLOCATOR)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
