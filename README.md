@@ -21,7 +21,7 @@
 Read text in another language without leaving the program you are in.
 
 1. **Select** text anywhere.
-2. **Press** your shortcut. The translation appears next to the pointer.
+2. **Press** your shortcut, or click the icon next to the text. The translation appears next to the pointer.
 3. **Click** it to copy, or click anywhere else to close it.
 
 It translates [many languages](#languages) with one model of 573 MiB, which runs on your processor, offline. Nothing you
@@ -65,6 +65,7 @@ stable Rust toolchain: `cargo install --locked --git https://github.com/rexllz/s
 To remove everything again:
 
 ```sh
+sokuvert set icon off
 sokuvert stop
 rm ~/.local/bin/sokuvert        # or: cargo uninstall sokuvert
 rm -r ~/.local/share/sokuvert   # the models and your language
@@ -72,7 +73,23 @@ rm -r ~/.local/share/sokuvert   # the models and your language
 
 ## Use it
 
-Bind two free keys to `sokuvert` and `sokuvert type`. GNOME and KDE have a page for this in their settings, under
+There are two ways to ask for a translation. You can use both.
+
+**With the mouse.** Turn on the icon, which needs no shortcut. It does not work on GNOME:
+
+```sh
+sokuvert set icon on
+```
+
+Whenever you select text in another language, a small icon appears next to the pointer. Click it to translate, or ignore
+it, and it goes away after four seconds. It does not appear for text in your own language, addresses or numbers.
+
+<p align="center"><img src="site/icon.png" alt="Two lines of English text are selected. A small icon with a Chinese character and the letter A is next to the pointer." width="640"></p>
+
+From then on, sokuvert starts when you log in and waits with about 7 MB of memory. The model is only loaded when you point
+at the icon. `sokuvert set icon off` ends both.
+
+**With keys.** Bind two free keys to `sokuvert` and `sokuvert type`. GNOME and KDE have a page for this in their settings, under
 *Keyboard*, where you can add custom shortcuts. For niri, write it inside the existing `binds` block:
 
 ```kdl
@@ -121,18 +138,18 @@ end it, or let it end by itself after 15 minutes without any sound. Other langua
 
 ### Desktops
 
-| Desktop | Translation | Subtitles |
-| --- | --- | --- |
-| niri 26.04 | yes | yes |
-| KDE Plasma and sway, as in Ubuntu 24.04 and 26.04 | yes | should work, not tested |
-| GNOME, as in Ubuntu 24.04 and 26.04 | yes | no |
+| Desktop | Translation | Icon | Subtitles |
+| --- | --- | --- | --- |
+| niri 26.04 | yes | yes | yes |
+| KDE Plasma and sway, as in Ubuntu 24.04 and 26.04 | yes | yes | should work, not tested |
+| GNOME, as in Ubuntu 24.04 and 26.04 | yes | no | no |
 
 niri is in daily use. The others are tested automatically without a screen, with the download from this page. X11 sessions
 do not work. `sokuvert status` tells what your desktop can do.
 
 GNOME does not let programs float above others or read the selection in the background. There, the panel is a window that
-takes the keyboard for a moment, and it has no subtitles. In sway 1.11, which Ubuntu 26.04 has, the panel appears in the upper
-middle of the screen unless the mouse is moving.
+takes the keyboard for a moment, and it has neither the icon nor subtitles. In sway 1.11, which Ubuntu 26.04 has, the panel
+appears in the upper middle of the screen unless the mouse is moving, and the icon once it moves.
 
 ## What to expect
 
@@ -170,7 +187,7 @@ takes about 0.05 s of that, and translating a sentence about 0.1 s.
 [How the engine works](docs/engine.md) explains why.
 
 The background program needs about 470 MB of memory, and up to 800 MB during a long text. It ends after 15 minutes without
-use. While subtitles are on, it keeps one to two processor cores busy and needs about 930 MB.
+use, or only frees the model if the icon is on. While subtitles are on, it keeps one to two processor cores busy and needs about 930 MB.
 
 ## Help and contributing
 

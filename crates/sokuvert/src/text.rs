@@ -8,7 +8,7 @@ use std::{collections::HashMap, fs::File, ops::Range, process::Command};
 use swash::scale::{Render, ScaleContext, Source, StrikeWith, image::Content};
 use swash::shape::ShapeContext;
 use swash::text::{Language as Tag, Script};
-use swash::zeno::{Format, Vector};
+use swash::zeno::{Cap, Format, Join, Mask, Stroke, Transform, Vector};
 use swash::{CacheKey, FontRef};
 
 struct Face {
@@ -421,6 +421,24 @@ impl Canvas<'_> {
                 }
             }
         }
+    }
+
+    /// Draws the lines of an SVG path. `width` is that of the lines, in the units of the path.
+    pub fn stroke(&mut self, path: &str, (x, y): (f32, f32), scale: f32, width: f32, color: Color) {
+        let mut pen = Stroke::new(width);
+        pen.cap(Cap::Round).join(Join::Round);
+        let (data, place) = Mask::new(path)
+            .style(pen)
+            .transform(Some(Transform::scale(scale, scale).then_translate(x, y)))
+            .render();
+        let lines = Picture {
+            left: place.left,
+            top: place.top,
+            width: place.width as usize,
+            color: false,
+            data,
+        };
+        self.picture(&lines, lines.left, lines.top, color);
     }
 
     /// A rectangle with round corners. `soft` is how far its edge fades out: 1 for a clean edge, more for a shadow.

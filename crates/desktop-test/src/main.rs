@@ -2,7 +2,7 @@
 //!
 //! It runs inside the session to test, which needs `wl-clipboard` and a screen of 1280 × 800. `ASK` is the command that
 //! asks for the translation. With `SHORTCUT=1`, Alt+T and Alt+Shift+T do it instead. `PICTURE` is a command that takes
-//! the name of a file and saves the screen there. `LONELY=1` is for desktops that do not tell where a resting pointer is.
+//! the name of a file and saves the screen there. With `ICON=1`, it also uses the icon next to selected text. `LONELY=1` is for desktops that do not tell where a resting pointer is.
 
 mod hands;
 
@@ -18,6 +18,8 @@ const PLACE: (u32, u32) = (400, 200);
 /// On the panel that appears at `PLACE`, and on one that appears where no pointer is known.
 const ON_PANEL: (u32, u32) = (420, 245);
 const ON_LONELY_PANEL: (u32, u32) = (640, 320);
+/// On the icon for a pointer at `PLACE`.
+const ON_ICON: (u32, u32) = (428, 172);
 const ELSEWHERE: (u32, u32) = (1100, 700);
 const ENTER: u32 = 28;
 const T: u32 = 20;
@@ -125,5 +127,37 @@ fn main() -> Res<()> {
     }
     sleep(Duration::from_secs(3));
     picture("typing");
-    until("Enter copies", chinese, || hands.press(&[ENTER]))
+    until("Enter copies", chinese, || hands.press(&[ENTER]))?;
+
+    if env::var_os("ICON").is_some() {
+        icon(hands, on_panel)?;
+    }
+    Ok(())
+}
+
+fn icon(hands: &mut Hands, on_panel: (u32, u32)) -> Res<()> {
+    let status = Command::new("sokuvert").args(["set", "icon", "on"]).status()?;
+    if !status.success() {
+        return Err(format!("the icon cannot be turned on: {status}").into());
+    }
+    sleep(Duration::from_secs(1));
+    copy("before", &[])?;
+    copy("Where is the nearest train station?", &["--primary"])?;
+    // A moving pointer is also found by desktops that do not tell where a resting one is.
+    for n in 0..30 {
+        hands.point((PLACE.0 + n % 2, PLACE.1))?;
+    }
+    picture("icon");
+    hands.point(ON_ICON)?;
+    hands.click()?;
+    sleep(Duration::from_secs(4));
+    hands.point((ON_ICON.0 + 2, ON_ICON.1))?;
+    picture("icon-clicked");
+    let moved = (ON_ICON.0 - PLACE.0, PLACE.1 - ON_ICON.1);
+    let on_panel = match on_panel {
+        ON_LONELY_PANEL => ON_LONELY_PANEL,
+        (x, y) => (x + moved.0, y - moved.1),
+    };
+    hands.point(on_panel)?;
+    until("the icon translates", |t| t.contains("火车站"), || hands.click())
 }

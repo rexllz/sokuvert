@@ -20,6 +20,8 @@ pub struct Answer {
 
 enum Request {
     Translate(u64, String, Language),
+    /// Load the model, because a translation is about to come.
+    Wake,
     /// Free the memory of the model. The next translation loads it again.
     Rest,
 }
@@ -44,7 +46,8 @@ pub struct Worker {
 }
 
 impl Worker {
-    pub fn start(config: &Config) -> Res<Self> {
+    /// Starts the thread. With `now` it loads the model before it is asked anything.
+    pub fn start(config: &Config, now: bool) -> Res<Self> {
         let bell = eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK)?;
         let shared = Arc::new(Shared {
             latest: AtomicU64::new(0),
@@ -57,7 +60,11 @@ impl Worker {
         std::thread::Builder::new()
             .name("translator".into())
             .spawn(move || work(&file, threads, into, &inbox, &theirs))?;
-        Ok(Self { requests, shared })
+        let worker = Self { requests, shared };
+        if now {
+            worker.wake();
+        }
+        Ok(worker)
     }
 
     /// Starts to translate `text` into `to`, and gives up on everything asked before.
@@ -70,6 +77,10 @@ impl Worker {
     /// Gives up on the current translation.
     pub fn cancel(&self) {
         self.shared.latest.fetch_add(1, SeqCst);
+    }
+
+    pub fn wake(&self) {
+        let _ = self.requests.send(Request::Wake);
     }
 
     pub fn rest(&self) {
@@ -102,16 +113,24 @@ fn load(file: &Path, threads: Option<usize>) -> Result<Translator, String> {
 }
 
 fn work(file: &Path, threads: Option<usize>, into: [Language; 2], inbox: &mpsc::Receiver<Request>, shared: &Shared) {
-    let mut first = inbox.try_recv().ok();
-    // A failure is not kept. The next request tries again, because the model may be there by then.
-    let mut model = load(file, threads).ok();
-    if let (Some(model), None) = (&mut model, &first) {
-        let _ = model.warm_up(&into);
-    }
-    while let Some(request) = first.take().or_else(|| inbox.recv().ok()) {
-        let Request::Translate(id, text, to) = request else {
-            model = None;
-            continue;
+    let (mut model, mut next) = (None, None);
+    while let Some(request) = next.take().or_else(|| inbox.recv().ok()) {
+        let (id, text, to) = match request {
+            Request::Translate(id, text, to) => (id, text, to),
+            Request::Rest => {
+                model = None;
+                continue;
+            }
+            Request::Wake if model.is_some() => continue,
+            Request::Wake => {
+                // A failure is not kept. The next request tries again, because the model may be there by then.
+                model = load(file, threads).ok();
+                next = inbox.try_recv().ok();
+                if let (Some(model), None) = (&mut model, &next) {
+                    let _ = model.warm_up(&into);
+                }
+                continue;
+            }
         };
         let current = || shared.latest.load(SeqCst) == id;
         if !current() {

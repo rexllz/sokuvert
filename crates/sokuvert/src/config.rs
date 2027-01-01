@@ -37,6 +37,10 @@ pub struct Config {
     /// How long subtitles stay when nothing new is said, and how long they listen when nothing is to be heard.
     pub captions_hide: Duration,
     pub captions_end: Duration,
+    /// Whether an icon appears next to selected text.
+    pub icon: bool,
+    /// How long it stays when nobody points at it.
+    pub icon_hide: Duration,
     pub threads: Option<usize>,
     pub model: PathBuf,
     /// Languages with Latin letters that the reader meets often. They are recognized in shorter texts.
@@ -126,6 +130,8 @@ impl Config {
             keep: Duration::from_secs(15 * 60),
             captions_hide: Duration::from_secs(5),
             captions_end: Duration::from_secs(15 * 60),
+            icon: false,
+            icon_hide: Duration::from_secs(4),
             threads: None,
             model: folder("XDG_DATA_HOME", ".local/share")?.join("hy-mt3-1.8b-2bit.gguf"),
             languages: Vec::new(),
@@ -200,6 +206,14 @@ impl Config {
                 "keep-minutes" => self.keep = Duration::from_secs_f32(number(0.0, 100_000.0)? * 60.0),
                 "captions-hide-seconds" => self.captions_hide = Duration::from_secs_f32(number(1.0, 3600.0)?),
                 "captions-end-minutes" => self.captions_end = Duration::from_secs_f32(number(1.0, 100_000.0)? * 60.0),
+                "icon" => {
+                    self.icon = match value {
+                        "on" => true,
+                        "off" => false,
+                        _ => return Err(wrong().into()),
+                    }
+                }
+                "icon-hide-seconds" => self.icon_hide = Duration::from_secs_f32(number(1.0, 3600.0)?),
                 "threads" => self.threads = Some(number(1.0, 256.0)? as usize),
                 "model" => self.model = PathBuf::from(value),
                 "listen-to" => self.listen_to = Some(value.into()).filter(|v: &String| !v.is_empty()),
@@ -242,6 +256,8 @@ impl Config {
             "keep-minutes" => minutes(self.keep),
             "captions-hide-seconds" => self.captions_hide.as_secs_f32().to_string(),
             "captions-end-minutes" => minutes(self.captions_end),
+            "icon" => if self.icon { "on" } else { "off" }.into(),
+            "icon-hide-seconds" => self.icon_hide.as_secs_f32().to_string(),
             "threads" => self.threads.map_or("(three quarters of all)".into(), |n| n.to_string()),
             "model" => self.model.display().to_string(),
             "listen-to" => self.listen_to.clone().unwrap_or("(the usual one)".into()),

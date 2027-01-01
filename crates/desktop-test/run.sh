@@ -31,7 +31,7 @@ sway)
 output * resolution 1280x800
 bindsym Mod1+t exec sokuvert
 bindsym Mod1+Shift+t exec sokuvert type
-exec "SHORTCUT=1 PICTURE=grim ./inside.sh > test.log 2>&1; swaymsg exit"
+exec "SHORTCUT=1 ICON=1 PICTURE=grim ./inside.sh > test.log 2>&1; swaymsg exit"
 CONFIG
     WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman timeout 260 sway -c sway.conf > desktop.log 2>&1 || true
     ;;
@@ -39,7 +39,7 @@ kde)
     # No pictures: the screenshot program of KDE needs the whole desktop.
     export KWIN_WAYLAND_NO_PERMISSION_CHECKS=1
     timeout 260 dbus-run-session kwin_wayland --virtual --width 1280 --height 800 --no-lockscreen \
-        --exit-with-session "sh -c '$folder/inside.sh > $folder/test.log 2>&1'" > desktop.log 2>&1 || true
+        --exit-with-session "sh -c 'ICON=1 $folder/inside.sh > $folder/test.log 2>&1'" > desktop.log 2>&1 || true
     ;;
 gnome)
     cat > gnome.sh <<'SESSION'

@@ -1,6 +1,7 @@
 //! Translates selected or typed text in a small panel next to the pointer, and speech in subtitles.
 
 mod app;
+mod autostart;
 mod bench;
 mod config;
 mod field;
@@ -15,7 +16,7 @@ use config::Config;
 use sokuvert_engine::{Language, Translator};
 use std::io::{IsTerminal, Read, Write};
 use std::os::unix::{net::UnixStream, process::CommandExt};
-use std::process::{Command, ExitCode, Stdio};
+use std::process::{Child, Command, ExitCode, Stdio};
 use std::{
     env,
     ops::ControlFlow,
@@ -41,6 +42,7 @@ Translate between many languages, offline.
   sokuvert language de        Translate everything into German, and German into English
   sokuvert language de fr     Translate everything into German, and German into French
 
+  sokuvert set icon on        Show an icon next to selected text. A click on it translates, without any shortcut
   sokuvert set                Show all settings
   sokuvert set NAME VALUE     Change one, for example: sokuvert set captions-end-minutes 30
 
@@ -85,20 +87,26 @@ fn send(order: Order) -> Res<bool> {
     }
 }
 
-fn show(order: Order) -> Res<()> {
-    if send(order)? {
-        return Ok(());
-    }
-    Config::load()?; // A mistake in the settings is reported here, where it can be seen.
+/// Starts the background program.
+fn start(how: &[&str]) -> Res<Child> {
     let mut serve = Command::new(env::current_exe()?);
     serve
         .arg("serve")
+        .args(how)
         .envs(ALLOCATOR)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .process_group(0);
-    let mut serve = serve.spawn()?;
+    Ok(serve.spawn()?)
+}
+
+fn show(order: Order) -> Res<()> {
+    if send(order)? {
+        return Ok(());
+    }
+    Config::load()?; // A mistake in the settings is reported here, where it can be seen.
+    let mut serve = start(&[])?;
     let (start, mut ended) = (Instant::now(), None);
     while start.elapsed() < Duration::from_secs(3) {
         if send(order)? {
@@ -112,6 +120,27 @@ fn show(order: Order) -> Res<()> {
         sleep(Duration::from_millis(1));
     }
     Err("the background program does not answer".into())
+}
+
+/// Changes a setting. A program that runs already takes it over at once.
+fn set(name: &str, words: &[&str]) -> Res<()> {
+    if name == "icon" && words == ["on"] {
+        let desktop = app::desktop()?;
+        if !desktop.floats || !desktop.sees {
+            return Err("this desktop does not let programs show an icon next to selected text".into());
+        }
+    }
+    settings::set(name, words)?;
+    let runs = send(Order::Settings)?;
+    if name == "icon" {
+        // The icon needs the background program all the time, so from now on it starts with the desktop.
+        let icon = Config::load()?.icon;
+        autostart::set(icon)?;
+        if icon && !runs {
+            start(&["--idle"])?;
+        }
+    }
+    Ok(())
 }
 
 fn print(words: &[&str], to: Option<&str>) -> Res<()> {
@@ -178,6 +207,13 @@ fn status() -> Res<()> {
     );
     println!("Desktop      {desktop}");
     println!(
+        "Icon         {}",
+        match config.icon {
+            true => "on. It appears next to selected text",
+            false => "off. Turn it on with: sokuvert set icon on",
+        }
+    );
+    println!(
         "Background   {}",
         match UnixStream::connect(socket()?) {
             Ok(_) => "running",
@@ -211,16 +247,13 @@ fn run() -> Res<()> {
             Ok(())
         }
         ["set"] => settings::show(),
-        ["set", name, words @ ..] if !words.is_empty() => {
-            settings::set(name, words)?;
-            // A program that runs already takes it over at once.
-            send(Order::Settings).map(|_| ())
-        }
+        ["set", name, words @ ..] if !words.is_empty() => set(name, words),
         ["set", name] => Err(format!("give a value: sokuvert set {name} VALUE").into()),
         ["status"] => status(),
         ["bench"] => bench::run(&Config::load()?),
         ["stop"] => send(Order::Stop).map(|_| ()),
-        ["serve"] => app::serve(Config::load()?, &socket()?),
+        ["serve"] => app::serve(Config::load()?, &socket()?, false),
+        ["serve", "--idle"] => app::serve(Config::load()?, &socket()?, true),
         ["-h" | "--help" | "help"] => {
             print!("{HELP}");
             Ok(())

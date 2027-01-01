@@ -4,7 +4,12 @@ use crate::{Res, config::Config, config::folder};
 use std::{fs, path::PathBuf};
 
 /// What can be set, and what it means. `into` is missing, because `sokuvert language` sets it.
-const ALL: [(&str, &str); 13] = [
+const ALL: [(&str, &str); 15] = [
+    (
+        "icon",
+        "on or off: show an icon next to selected text, and translate with a click on it",
+    ),
+    ("icon-hide-seconds", "Seconds until the icon goes away by itself"),
     ("keep-minutes", "Minutes without use until the background program ends"),
     (
         "captions-hide-seconds",

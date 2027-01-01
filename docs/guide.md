@@ -1,6 +1,6 @@
 # Guide
 
-[简体中文](guide.zh.md) · [Keys](#keys) · [Commands](#commands) · [Background program](#background-program) · [Subtitles](#subtitles) · [Settings](#settings) · [If it does not work](#if-it-does-not-work)
+[简体中文](guide.zh.md) · [Keys](#keys) · [Icon](#icon) · [Commands](#commands) · [Background program](#background-program) · [Subtitles](#subtitles) · [Settings](#settings) · [If it does not work](#if-it-does-not-work)
 
 ## Keys
 
@@ -18,6 +18,19 @@ If you copy before the translation is complete, it is copied as soon as it is do
 Lines that a terminal or a mail broke in the middle of a sentence are joined before translating. Lists and paragraphs stay
 as they are.
 
+## Icon
+
+`sokuvert set icon on` shows an icon next to the pointer whenever you select text in another language. A click on it does
+the same as the shortcut. A click with another mouse button only removes it.
+
+- It appears a quarter of a second after the selection stops changing, so it does not disturb a double or triple click.
+- It stays away from text in your own language, from single words with digits or signs inside, such as addresses, paths
+  and names in program code, and from what a password manager marks as secret. To translate one of these, use the shortcut.
+- It stays for four seconds, and for as long as you point at it. `sokuvert set icon-hide-seconds` changes that.
+- Text selected with the keyboard counts too. The icon then appears where the pointer is.
+
+It needs a desktop that lets programs float above others and tells them about selected text. GNOME does neither.
+
 ## Commands
 
 | Command | What it does |
@@ -31,12 +44,13 @@ as they are.
 | `sokuvert setup captions` | Downloads the two speech models for subtitles. Needs `tar` and `bzip2`. |
 | `sokuvert language` | Shows your language, and all that you can choose. |
 | `sokuvert language de` | Translates everything into German from now on, and German into English. A second code replaces English. |
+| `sokuvert set icon on` | Shows an [icon](#icon) next to selected text from now on, also after the next login. |
 | `sokuvert set` | Shows all [settings](#settings) and what they mean. |
 | `sokuvert set captions-end-minutes 30` | Changes a setting. With `default` as the value, it goes back. |
 | `sokuvert status` | Shows what is set up, and whether this desktop can show the panel. |
 | `sokuvert bench` | Measures how fast this computer translates. Takes about ten seconds. |
 | `sokuvert stop` | Ends the background program and frees its memory. |
-| `sokuvert serve` | Is the background program. Start it yourself only to read its messages. |
+| `sokuvert serve` | Is the background program. Start it yourself only to read its messages. With `--idle` it loads the model only when it is needed. |
 
 ## Background program
 
@@ -45,6 +59,12 @@ ends by itself after 15 minutes without use. If the clipboard still holds a
 translation from it, it only frees the model and ends once you copy something else.
 
 It does not have to start when you log in. The first use after a pause takes about a tenth of a second longer.
+
+The [icon](#icon) is the exception, because it has to notice what you select. While it is on, the program starts with the
+desktop, through `~/.config/autostart/sokuvert.desktop`, and does not end. It waits without the model, with about 7 MB,
+loads it when you point at the icon, and frees it after 15 minutes without use. Desktops made of single parts, such as
+sway, may not follow that file. Let them run `sokuvert serve --idle` at the start. `sokuvert stop` ends it until the next
+login or use.
 
 ## Subtitles
 
@@ -76,8 +96,10 @@ background = #282828f5
 text = #ebdbb2
 muted = #928374
 accent = #a9b665
-# Minutes until an unused background program ends
+# Minutes until an unused background program ends, or frees the model if the icon is on
 keep-minutes = 15
+# Seconds until the icon next to selected text goes away. Turn it on with `sokuvert set icon on`, not here.
+icon-hide-seconds = 4
 # Seconds without speech until the subtitles hide, and minutes without any sound until they end
 captions-hide-seconds = 5
 captions-end-minutes = 15

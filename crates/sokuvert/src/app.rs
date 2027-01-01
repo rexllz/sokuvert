@@ -7,6 +7,7 @@
 mod captions;
 mod clipboard;
 mod events;
+mod icon;
 
 use crate::Res;
 use crate::config::{Colors, Config};
@@ -16,6 +17,7 @@ use crate::worker::{Answer, Worker};
 use captions::Captions;
 use clipboard::{Clipboards, Offer, WAYS};
 use events::Keys;
+use icon::Watch;
 use memmap2::MmapMut;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fd::AsFd;
@@ -225,6 +227,7 @@ pub struct App {
     worker: Worker,
     view: Option<View>,
     captions: Option<Captions>,
+    watch: Watch,
     used: Instant,
     /// The model was not used for a while and is not in memory.
     resting: bool,
@@ -269,7 +272,7 @@ fn is_dense(language: Source) -> bool {
 }
 
 impl App {
-    fn new(config: Config, globals: &GlobalList, queue: &EventQueue<App>) -> Res<Self> {
+    fn new(config: Config, idle: bool, globals: &GlobalList, queue: &EventQueue<App>) -> Res<Self> {
         let qh = queue.handle();
         let seat: WlSeat = globals.bind(&qh, 5..=8, ()).map_err(|_| missing("seats"))?;
         let clipboards = Clipboards::find(globals, &seat, &qh).ok_or_else(|| missing("access to the clipboard"))?;
@@ -282,7 +285,7 @@ impl App {
         let inputs: Option<ZwpTextInputManagerV3> = globals.bind(&qh, 1..=1, ()).ok();
         let dark = Arc::new(AtomicBool::new(true));
         ask_theme(&dark);
-        let worker = Worker::start(&config)?;
+        let worker = Worker::start(&config, !idle)?;
         Ok(Self {
             compositor: globals.bind(&qh, 4..=6, ()).map_err(|_| missing("wl_compositor"))?,
             subcompositor: globals.bind(&qh, 1..=1, ()).map_err(|_| missing("wl_subcompositor"))?,
@@ -309,8 +312,9 @@ impl App {
             worker,
             view: None,
             captions: None,
+            watch: Watch::default(),
             used: Instant::now(),
-            resting: false,
+            resting: idle,
             stop: false,
             dark,
             config,
@@ -321,11 +325,11 @@ impl App {
 
     fn order(&mut self, order: u8, token: String) {
         if order == b'r' {
-            // Without the model in memory, the next use reads them anyway.
-            if !self.resting
-                && let Err(e) = self.reload()
-            {
+            if let Err(e) = self.reload() {
                 eprintln!("sokuvert: {e}");
+            }
+            if !self.watches() {
+                self.hide_icon();
             }
             return;
         }
@@ -352,11 +356,15 @@ impl App {
 
     fn open(&mut self, typing: bool) {
         self.close();
-        self.resting = false;
+        self.hide_icon();
+        let rested = std::mem::take(&mut self.resting);
         let mistake = self.reload().err();
+        if rested {
+            self.worker.wake(); // So that it is there by the first typed word.
+        }
         self.interrupt_captions();
         let at_once = self.clipboards.see_all();
-        let selected = (!typing && at_once).then(|| self.read(self.primary.clone()));
+        let selected = (!typing && at_once).then(|| self.read(self.primary.clone(), HANDOVER));
         ask_theme(&self.dark);
         let qh = &self.handle;
         let cover = self.compositor.create_surface(qh, ());
@@ -474,7 +482,7 @@ impl App {
         if (&new.model, new.threads, new.into) != (&self.config.model, self.config.threads, self.config.into) {
             self.interrupt_captions();
             self.worker.cancel();
-            self.worker = Worker::start(&new)?;
+            self.worker = Worker::start(&new, !self.resting)?;
         }
         self.config = new;
         Ok(())
@@ -506,7 +514,7 @@ impl App {
     }
 
     /// Gets the text behind a selection from the program that owns it.
-    fn read(&self, offer: Option<Offer>) -> Res<String> {
+    fn read(&self, offer: Option<Offer>, patience: Duration) -> Res<String> {
         let Some(offer) = offer else { return Ok(String::new()) };
         let Some(types) = self.offers.get(&offer.id()) else {
             return Ok(String::new());
@@ -522,7 +530,7 @@ impl App {
             .upgrade()
             .ok_or("the connection is closed")?
             .flush()?;
-        let (mut file, mut text, end) = (std::fs::File::from(ours), Vec::new(), Instant::now() + HANDOVER);
+        let (mut file, mut text, end) = (std::fs::File::from(ours), Vec::new(), Instant::now() + patience);
         loop {
             let left = end.saturating_duration_since(Instant::now());
             if poll(
@@ -548,7 +556,7 @@ impl App {
         // Asking ourselves for the text would wait forever.
         let text = match &self.held {
             Some(held) => held.text.to_string(),
-            None => self.read(self.clipboard.clone()).unwrap_or_default(),
+            None => self.read(self.clipboard.clone(), HANDOVER).unwrap_or_default(),
         };
         if let Some(v) = &mut self.view {
             v.field.insert(&text.replace("\r\n", "\n"));
@@ -690,6 +698,7 @@ impl App {
                 next = next.into_iter().chain([until]).min();
             }
         }
+        next = next.into_iter().chain(self.tick_icon(now)?).min();
         if let Some(v) = self.view.as_mut().filter(|v| v.wanting) {
             let end = v.focused.map_or(v.opened + HANDOVER, |t| t + SETTLE);
             if now < end {
@@ -697,7 +706,7 @@ impl App {
             } else {
                 v.wanting = false;
                 let selected = match v.focused {
-                    Some(_) => self.read(self.primary.clone()),
+                    Some(_) => self.read(self.primary.clone(), HANDOVER),
                     None => Err("the desktop did not give the keyboard to the panel".into()),
                 };
                 self.translate(selected);
@@ -728,7 +737,8 @@ impl App {
                 next = next.into_iter().chain([end]).min();
             }
         }
-        self.stop |= self.resting && self.held.is_none() && self.view.is_none() && self.captions.is_none();
+        self.stop |=
+            self.resting && self.held.is_none() && self.view.is_none() && self.captions.is_none() && !self.watches();
         Ok(next)
     }
 
@@ -1018,6 +1028,8 @@ pub struct Desktop {
     pub lacks: Vec<&'static str>,
     /// Whether something can float above all windows, as subtitles have to.
     pub floats: bool,
+    /// Whether a program learns of selected text while another window has the keyboard.
+    pub sees: bool,
 }
 
 pub fn desktop() -> Res<Desktop> {
@@ -1040,11 +1052,13 @@ pub fn desktop() -> Res<Desktop> {
     if !WAYS.iter().any(|way| way.iter().all(has)) {
         lacks.push("ext_data_control_manager_v1");
     }
-    Ok(Desktop { lacks, floats })
+    let sees = WAYS[..2].iter().any(|way| way.iter().all(has));
+    Ok(Desktop { lacks, floats, sees })
 }
 
-/// Runs the background program until it is told to stop or was not used for a while.
-pub fn serve(config: Config, socket: &Path) -> Res<()> {
+/// Runs the background program until it is told to stop or was not used for a while. With `idle` it waits for the first
+/// use before it loads the model.
+pub fn serve(config: Config, socket: &Path, idle: bool) -> Res<()> {
     let connection = Connection::connect_to_env().map_err(|e| format!("cannot connect to a Wayland desktop: {e}"))?;
     let (globals, mut queue) = registry_queue_init::<App>(&connection)?;
     // Two starts at the same moment: the lock decides, and the other order finds the socket of the winner.
@@ -1055,8 +1069,9 @@ pub fn serve(config: Config, socket: &Path) -> Res<()> {
     let _ = std::fs::remove_file(socket);
     let listener = UnixListener::bind(socket)?;
     listener.set_nonblocking(true)?;
-    let mut app = App::new(config, &globals, &queue)?;
+    let mut app = App::new(config, idle, &globals, &queue)?;
     queue.roundtrip(&mut app)?; // Brings the current selection.
+    app.hide_icon(); // It was selected long ago.
     while !app.stop {
         queue.dispatch_pending(&mut app)?;
         app.repeat();

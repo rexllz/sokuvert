@@ -158,6 +158,9 @@ impl App {
             self.offers.remove(&old.id());
             old.destroy();
         }
+        if primary {
+            self.selected();
+        }
     }
 
     fn wanted(&mut self, source: &Source, to: rustix::fd::OwnedFd) {

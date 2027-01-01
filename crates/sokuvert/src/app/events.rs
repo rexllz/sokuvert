@@ -183,10 +183,13 @@ impl Dispatch<WlPointer, ()> for App {
         match event {
             Event::Enter {
                 serial,
+                surface,
                 surface_x,
                 surface_y,
-                ..
             } => {
+                if app.icon_entered(&surface, (surface_x as f32, surface_y as f32), serial) {
+                    return;
+                }
                 app.pointed((surface_x as f32, surface_y as f32));
                 if let Some((_, Some(shape))) = &app.pointer {
                     shape.set_shape(serial, Shape::Default);
@@ -194,7 +197,13 @@ impl Dispatch<WlPointer, ()> for App {
             }
             Event::Motion {
                 surface_x, surface_y, ..
-            } => app.pointed((surface_x as f32, surface_y as f32)),
+            } => {
+                let at = (surface_x as f32, surface_y as f32);
+                if !app.icon_pointed(at) {
+                    app.pointed(at);
+                }
+            }
+            Event::Leave { surface, .. } => app.icon_left(&surface),
             Event::Button {
                 serial,
                 button,
@@ -203,7 +212,9 @@ impl Dispatch<WlPointer, ()> for App {
             } => {
                 app.serial = serial;
                 let down = state == ButtonState::Pressed;
-                if button == LEFT_BUTTON {
+                if app.icon_pressed(button == LEFT_BUTTON, down) {
+                    // It was for the icon.
+                } else if button == LEFT_BUTTON {
                     app.pressed(down);
                 } else if !down {
                     app.close();
@@ -337,6 +348,15 @@ impl Dispatch<ZwlrLayerSurfaceV1, ()> for App {
     ) {
         let ours = |v: &View| matches!(&v.role, Role::Layer(l) if l == surface);
         if !app.view.as_ref().is_some_and(ours) {
+            match event {
+                layer::Event::Configure { serial, width, height }
+                    if app.icon_sized(surface, serial, (width, height)) =>
+                {
+                    return;
+                }
+                layer::Event::Closed => app.icon_closed(surface),
+                _ => {}
+            }
             if let Some(c) = &mut app.captions {
                 match event {
                     layer::Event::Configure { serial, width, height } => {
@@ -376,6 +396,8 @@ impl Dispatch<WpFractionalScaleV1, ()> for App {
         if let Some(v) = app.view.as_mut().filter(|v| v.scaling.as_ref() == Some(scaling)) {
             v.scale = scale;
             v.dirty = true;
+        } else if app.icon_scaled(|_, s| s == Some(scaling), scale) {
+            // It draws itself again.
         } else if let Some(c) = &mut app.captions {
             c.scaled(scaling, scale);
         }
@@ -399,6 +421,8 @@ impl Dispatch<WlSurface, ()> for App {
         if let Some(v) = app.view.as_mut().filter(|v| v.scaling.is_none() && v.cover == *surface) {
             v.scale = scale;
             v.dirty = true;
+        } else if app.icon_scaled(|s, fine| fine.is_none() && s == surface, scale) {
+            // It draws itself again.
         } else if let Some(c) = &mut app.captions {
             c.scaled_whole(surface, scale);
         }

@@ -176,6 +176,7 @@ pub fn run() -> Res<()> {
     println!("Ready. {}", direction(&config));
     println!("Another language: sokuvert language CODE");
     println!("Try it: select some text and run: sokuvert");
+    println!("An icon next to selected text instead of a shortcut: sokuvert set icon on");
     Ok(())
 }
 
