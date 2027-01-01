@@ -1,13 +1,17 @@
 //! The thread that holds the model. The panel asks, and is called back whenever there is more text to show.
 
-use crate::Res;
+use crate::{Res, config::Config, config::Route};
 use rustix::event::{EventfdFlags, eventfd};
 use rustix::fd::{AsFd, BorrowedFd, OwnedFd};
 use sokuvert_engine::{Language, Translator};
 use std::ops::ControlFlow;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
+use std::time::{Duration, Instant};
+
+/// How long the large model stays in memory after its last use. It needs 1.4 GB, and is back in a fifth of a second.
+const LARGE_STAYS: Duration = Duration::from_secs(5 * 60);
 
 #[derive(Clone, Default)]
 pub struct Answer {
@@ -19,8 +23,8 @@ pub struct Answer {
 }
 
 enum Request {
-    Translate(u64, String),
-    /// Free the memory of the model. The next translation loads it again.
+    Translate(u64, String, Route),
+    /// Free the memory of the models. The next translation loads what it needs again.
     Rest,
 }
 
@@ -44,7 +48,7 @@ pub struct Worker {
 }
 
 impl Worker {
-    pub fn start(model: PathBuf, threads: Option<usize>) -> Res<Self> {
+    pub fn start(config: &Config) -> Res<Self> {
         let bell = eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK)?;
         let shared = Arc::new(Shared {
             latest: AtomicU64::new(0),
@@ -53,16 +57,21 @@ impl Worker {
         });
         let (requests, inbox) = mpsc::channel();
         let theirs = shared.clone();
+        let models = Models {
+            small: (config.model.clone(), None),
+            large: (config.large_model.clone(), None),
+            threads: config.threads,
+        };
         std::thread::Builder::new()
             .name("translator".into())
-            .spawn(move || work(model, threads, inbox, &theirs))?;
+            .spawn(move || work(models, inbox, &theirs))?;
         Ok(Self { requests, shared })
     }
 
     /// Starts to translate `text` and gives up on everything asked before.
-    pub fn ask(&self, text: String) -> u64 {
+    pub fn ask(&self, text: String, route: Route) -> u64 {
         let id = self.shared.latest.fetch_add(1, SeqCst) + 1;
-        let _ = self.requests.send(Request::Translate(id, text));
+        let _ = self.requests.send(Request::Translate(id, text, route));
         id
     }
 
@@ -90,25 +99,60 @@ impl Worker {
     }
 }
 
-fn work(model: PathBuf, threads: Option<usize>, inbox: mpsc::Receiver<Request>, shared: &Shared) {
-    let load = || {
-        Translator::load(&model, threads).map_err(|e| {
-            if model.exists() {
-                e.to_string()
-            } else {
-                "The model is missing. Run: sokuvert setup".into()
-            }
-        })
-    };
-    // A failure is not kept. The next request tries again, because the model may be there by then.
-    let mut translator = load().ok();
-    let mut first = inbox.try_recv().ok();
-    if let (Some(t), None) = (&mut translator, &first) {
-        t.warm_up();
+struct Models {
+    small: (PathBuf, Option<Translator>),
+    large: (PathBuf, Option<Translator>),
+    threads: Option<usize>,
+}
+
+impl Models {
+    fn get(&mut self, large: bool) -> Result<&mut Translator, String> {
+        let (file, model) = if large { &mut self.large } else { &mut self.small };
+        match model {
+            Some(model) => Ok(model),
+            none => Ok(none.insert(load(file, self.threads)?)),
+        }
     }
-    while let Some(request) = first.take().or_else(|| inbox.recv().ok()) {
-        let Request::Translate(id, text) = request else {
-            translator = None;
+}
+
+fn load(file: &Path, threads: Option<usize>) -> Result<Translator, String> {
+    Translator::load(file, threads).map_err(|e| {
+        if file.exists() {
+            e.to_string()
+        } else {
+            "The model is missing. Run: sokuvert setup".into()
+        }
+    })
+}
+
+fn work(mut models: Models, inbox: mpsc::Receiver<Request>, shared: &Shared) {
+    let mut first = inbox.try_recv().ok();
+    // A failure is not kept. The next request tries again, because the model may be there by then.
+    if !matches!(first, Some(Request::Translate(_, _, Route { large: true, .. })))
+        && let Ok(model) = models.get(false)
+        && first.is_none()
+    {
+        let _ = model.warm_up(&[Language::Chinese, Language::English]);
+    }
+    let mut large_used = Instant::now();
+    loop {
+        let request = match (first.take(), &models.large.1) {
+            (Some(request), _) => request,
+            (None, Some(_)) => match inbox.recv_timeout((large_used + LARGE_STAYS).duration_since(Instant::now())) {
+                Ok(request) => request,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    models.large.1 = None;
+                    continue;
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => return,
+            },
+            (None, None) => match inbox.recv() {
+                Ok(request) => request,
+                Err(mpsc::RecvError) => return,
+            },
+        };
+        let Request::Translate(id, text, route) = request else {
+            (models.small.1, models.large.1) = (None, None);
             continue;
         };
         let current = || shared.latest.load(SeqCst) == id;
@@ -121,26 +165,20 @@ fn work(model: PathBuf, threads: Option<usize>, inbox: mpsc::Receiver<Request>, 
                 ..Answer::default()
             }
         });
-        let mut translate = || -> Result<(), String> {
-            if Language::is_other(&text) {
-                return Err("This is neither Chinese nor English.".into());
+        let show = |part: &str| {
+            if !current() {
+                return ControlFlow::Break(());
             }
-            let t = match &mut translator {
-                Some(t) => t,
-                none => none.insert(load()?),
-            };
-            let show = |part: &str| {
-                if !current() {
-                    return ControlFlow::Break(());
-                }
-                shared.update(|a| a.text += part);
-                ControlFlow::Continue(())
-            };
-            t.translate(&text, Language::to_read(&text), show)
-                .map_err(|e| e.to_string())?;
-            Ok(())
+            shared.update(|a| a.text += part);
+            ControlFlow::Continue(())
         };
-        let error = translate().err();
+        let error = models
+            .get(route.large)
+            .and_then(|m| m.translate(&text, route.to, show).map_err(|e| e.to_string()))
+            .err();
+        if route.large {
+            large_used = Instant::now();
+        }
         if current() {
             shared.update(|a| (a.done, a.error) = (true, error));
         }

@@ -1,5 +1,5 @@
-//! Translates selected or typed text between Chinese and English in a small panel next to the pointer, and speech in
-//! subtitles.
+//! Translates selected or typed text in a small panel next to the pointer, and speech in subtitles. Chinese and English
+//! have a fast model of their own, other languages are an addition.
 
 mod app;
 mod config;
@@ -11,7 +11,7 @@ mod worker;
 
 use app::Order;
 use config::Config;
-use sokuvert_engine::{Language, Translator};
+use sokuvert_engine::Translator;
 use std::io::{IsTerminal, Read, Write};
 use std::os::unix::{net::UnixStream, process::CommandExt};
 use std::process::{Command, ExitCode, Stdio};
@@ -26,7 +26,7 @@ use std::{
 pub type Res<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 const HELP: &str = "\
-Translate between Chinese and English, offline.
+Translate between Chinese and English, offline. Other languages can be added.
 
   sokuvert                 Translate the selected text in a panel next to the pointer
   sokuvert type            Open a field and translate while you type
@@ -34,6 +34,9 @@ Translate between Chinese and English, offline.
   sokuvert print [TEXT]    Print the translation of TEXT, or of the standard input
   sokuvert setup           Download the translation model (306 MiB)
   sokuvert setup captions  Download the speech model for subtitles (130 MiB)
+  sokuvert setup ja ko     Add languages, here Japanese and Korean (1.3 GiB, once for all)
+                           Choose from: ar de es fr hi it ja ko nl pt ru sv tr vi
+                           --into CODE sets the language that they are translated into
   sokuvert stop            End the background program and free its memory
   sokuvert serve           Be the background program. It starts by itself when needed
 
@@ -100,15 +103,18 @@ fn print(words: &[String]) -> Res<()> {
         }
         std::io::stdin().read_to_string(&mut text)?;
     }
-    if Language::is_other(&text) {
-        return Err("this is neither Chinese nor English".into());
-    }
-    if !config.model.exists() {
+    let route = config.route(&text)?;
+    let model = if route.large {
+        &config.large_model
+    } else {
+        &config.model
+    };
+    if !model.exists() {
         return Err("the model is missing. Run: sokuvert setup".into());
     }
     let mut out = std::io::stdout().lock();
     let mut failed = None;
-    Translator::load(&config.model, config.threads)?.translate(&text, Language::to_read(&text), |part| {
+    Translator::load(model, config.threads)?.translate(&text, route.to, |part| {
         match out.write_all(part.as_bytes()).and_then(|()| out.flush()) {
             Ok(()) => ControlFlow::Continue(()),
             Err(e) => {
@@ -133,6 +139,8 @@ fn run() -> Res<()> {
         ["setup"] => setup::run(&Config::load()?, false),
         ["setup", "--accept-license"] => setup::run(&Config::load()?, true),
         ["setup", "captions"] => setup::run_captions(&Config::load()?),
+        ["setup", codes @ .., "--into", into] => setup::run_languages(codes, Some(into)),
+        ["setup", codes @ ..] => setup::run_languages(codes, None),
         ["stop"] => send(Order::Stop).map(|_| ()),
         ["serve"] => app::serve(Config::load()?, &socket()?),
         ["-h" | "--help" | "help"] => {

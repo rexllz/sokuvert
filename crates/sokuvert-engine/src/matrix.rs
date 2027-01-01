@@ -2,7 +2,7 @@
 //!
 //! A GGUF file stores weights row by row. Here sixteen rows are woven together, so that one wide register holds the
 //! same columns of all sixteen and no sums across a register are needed. The weights themselves stay exactly as they
-//! are in the file: 4 or 6 bits, with the same scales.
+//! are in the file: 4, 6 or 8 bits, with the same scales.
 
 use crate::cpu::{Level, at_level};
 use crate::gguf::{BLOCK, Format, Tensor};
@@ -14,6 +14,8 @@ pub const ROWS: usize = 16;
 const FOUR: usize = 32 * 64 + 8 * ROWS + 8 * ROWS + 4 * ROWS + 4 * ROWS;
 /// 6 bits: weights, 16 scales per row, and what those are multiplied with.
 const SIX: usize = 16 * 192 + 16 * ROWS + 4 * ROWS;
+/// 8 bits: weights, moved up by 128 so that none is negative, and 8 scales per row.
+const EIGHT: usize = 64 * 64 + 8 * 4 * ROWS;
 
 /// Memory that several threads fill and read in turns.
 pub struct Buffer<T>(Box<[UnsafeCell<T>]>);
@@ -44,7 +46,7 @@ impl<T: Copy + Default> Buffer<T> {
     }
 }
 
-/// Vectors rounded to 8 bits, each with one scale per 256 numbers, and the sums that the offsets of weights need.
+/// Vectors rounded to 8 bits, with one scale per 256 or 32 numbers, and the sums that the offsets of weights need.
 pub struct Inputs {
     columns: usize,
     values: Buffer<i8>,
@@ -60,28 +62,32 @@ impl Inputs {
         Self {
             columns,
             values: Buffer::new(n),
-            scales: Buffer::new(n / BLOCK),
+            scales: Buffer::new(n / 32),
             sums16: Buffer::new(n / 16),
             sums32: Buffer::new(n / 32),
         }
     }
 
+    /// `fine` is for matrices with 8 bits, which have a scale per 32 columns. All others need `false`.
+    ///
     /// # Safety
     /// Nobody else may use vector `i` at the same time.
-    pub unsafe fn set(&self, level: Level, i: usize, x: &[f32]) {
+    pub unsafe fn set(&self, level: Level, i: usize, x: &[f32], fine: bool) {
         assert_eq!(x.len(), self.columns);
         // SAFETY: passed on to the caller. Each call touches only the parts of vector `i`.
         let (values, scales, sums16, sums32) = unsafe {
             let n = i * self.columns;
             (
                 self.values.part(n, self.columns),
-                self.scales.part(n / BLOCK, self.columns / BLOCK),
+                self.scales.part(n / 32, self.columns / 32),
                 self.sums16.part(n / 16, self.columns / 16),
                 self.sums32.part(n / 32, self.columns / 32),
             )
         };
         at_level!(level, {
-            for ((x, q), scale) in x.chunks_exact(BLOCK).zip(values.chunks_exact_mut(BLOCK)).zip(scales) {
+            let size = if fine { 32 } else { BLOCK };
+            let places = x.chunks_exact(size).zip(values.chunks_exact_mut(size));
+            for ((x, q), scales) in places.zip(scales.chunks_exact_mut(size / 32)) {
                 let mut largest = [0f32; 16];
                 for x in x.chunks_exact(16) {
                     for (m, x) in largest.iter_mut().zip(x) {
@@ -90,7 +96,7 @@ impl Inputs {
                     }
                 }
                 let largest = largest.into_iter().fold(0.0, f32::max);
-                *scale = largest / 127.0;
+                scales.fill(largest / 127.0);
                 let inverse = if largest > 0.0 { 127.0 / largest } else { 0.0 };
                 for (q, x) in q.iter_mut().zip(x) {
                     *q = (x * inverse).round_ties_even() as i32 as i8;
@@ -110,6 +116,7 @@ impl Inputs {
 enum Width {
     Four,
     Six,
+    Eight,
 }
 
 /// Where a matrix lies in the common store.
@@ -121,12 +128,23 @@ pub struct Matrix {
 }
 
 impl Matrix {
+    /// Whether its inputs have to be `fine`.
+    pub fn is_fine(&self) -> bool {
+        self.width == Width::Eight
+    }
+
+    /// The last panel can have rows that the file does not. They give zero.
     pub fn panels(&self) -> usize {
-        self.rows / ROWS
+        self.rows.div_ceil(ROWS)
     }
 
     fn panel_bytes(&self) -> usize {
-        self.blocks * if self.width == Width::Four { FOUR } else { SIX }
+        self.blocks
+            * match self.width {
+                Width::Four => FOUR,
+                Width::Six => SIX,
+                Width::Eight => EIGHT,
+            }
     }
 }
 
@@ -146,11 +164,9 @@ impl Plan {
         let width = match t.format {
             Format::Q4K => Width::Four,
             Format::Q6K => Width::Six,
+            Format::Q8 => Width::Eight,
             _ => return Err("a weight matrix has an unsupported format".into()),
         };
-        if !t.rows.is_multiple_of(ROWS) {
-            return Err("a weight matrix has an unsupported number of rows".into());
-        }
         let m = Matrix {
             width,
             rows: t.rows,
@@ -185,7 +201,7 @@ impl Store {
         // SAFETY: the range was just checked and the caller gives this thread the panel for itself.
         let out = unsafe { std::slice::from_raw_parts_mut(self.map.as_ptr().cast_mut().add(at), bytes) };
         let row_bytes = t.data.len() / t.rows;
-        for r in 0..ROWS {
+        for r in 0..ROWS.min(t.rows - panel * ROWS) {
             let row = &t.data[(panel * ROWS + r) * row_bytes..][..row_bytes];
             match m.width {
                 Width::Four => {
@@ -196,6 +212,11 @@ impl Store {
                 Width::Six => {
                     for (from, to) in row.chunks_exact(210).zip(out.chunks_exact_mut(SIX)) {
                         weave_six(from, to, r);
+                    }
+                }
+                Width::Eight => {
+                    for (from, to) in row.chunks_exact(272).zip(out.chunks_exact_mut(EIGHT)) {
+                        weave_eight(from, to, r);
                     }
                 }
             }
@@ -237,6 +258,10 @@ impl Store {
                         (Width::Six, 3) => x86::six_wide::<3>(weights, &x, &mut sums),
                         (Width::Six, 2) => x86::six_wide::<2>(weights, &x, &mut sums),
                         (Width::Six, _) => x86::six_wide::<1>(weights, &x, &mut sums),
+                        (Width::Eight, 4) => x86::eight_wide::<4>(weights, &x, &mut sums),
+                        (Width::Eight, 3) => x86::eight_wide::<3>(weights, &x, &mut sums),
+                        (Width::Eight, 2) => x86::eight_wide::<2>(weights, &x, &mut sums),
+                        (Width::Eight, _) => x86::eight_wide::<1>(weights, &x, &mut sums),
                     }
                 },
                 // SAFETY: as above.
@@ -246,6 +271,7 @@ impl Store {
                         match m.width {
                             Width::Four => x86::four_medium(weights, &x, i, sums),
                             Width::Six => x86::six_medium(weights, &x, i, sums),
+                            Width::Eight => x86::eight_medium(weights, &x, i, sums),
                         }
                     }
                 },
@@ -254,6 +280,7 @@ impl Store {
                         match m.width {
                             Width::Four => four_plain(weights, &x, i, sums),
                             Width::Six => six_plain(weights, &x, i, sums),
+                            Width::Eight => eight_plain(weights, &x, i, sums),
                         }
                     }
                 }
@@ -283,7 +310,7 @@ impl<'a> Part<'a> {
             Self {
                 columns: x.columns,
                 values: x.values.view(from, len),
-                scales: x.scales.view(from / BLOCK, len / BLOCK),
+                scales: x.scales.view(from / 32, len / 32),
                 sums16: x.sums16.view(from / 16, len / 16),
                 sums32: x.sums32.view(from / 32, len / 32),
             }
@@ -347,6 +374,18 @@ fn weave_six(from: &[u8], to: &mut [u8], r: usize) {
     to[3328 + r * 4..][..4].copy_from_slice(&half(u16::from_le_bytes([from[208], from[209]])).to_le_bytes());
 }
 
+/// Every register holds four columns of each row.
+fn weave_eight(from: &[u8], to: &mut [u8], r: usize) {
+    for (j, part) in from.chunks_exact(34).enumerate() {
+        for k in 0..8 {
+            let pack = word(part, 2 + k * 4) ^ 0x8080_8080;
+            to[(j * 8 + k) * 64 + r * 4..][..4].copy_from_slice(&pack.to_le_bytes());
+        }
+        let scale = half(u16::from_le_bytes([part[0], part[1]]));
+        to[4096 + (j * ROWS + r) * 4..][..4].copy_from_slice(&scale.to_le_bytes());
+    }
+}
+
 fn float(bytes: &[u8], at: usize) -> f32 {
     f32::from_bits(word(bytes, at))
 }
@@ -354,7 +393,7 @@ fn float(bytes: &[u8], at: usize) -> f32 {
 fn four_plain(weights: &[u8], x: &Part, i: usize, out: &mut [f32; ROWS]) {
     for (b, w) in weights.chunks_exact(FOUR).enumerate() {
         let at = i * x.columns + b * BLOCK;
-        let scale = x.scales[at / BLOCK];
+        let scale = x.scales[at / 32];
         for (r, out) in out.iter_mut().enumerate() {
             let (mut sum, mut offset) = (0i32, 0i32);
             for j in 0..8 {
@@ -377,7 +416,7 @@ fn four_plain(weights: &[u8], x: &Part, i: usize, out: &mut [f32; ROWS]) {
 fn six_plain(weights: &[u8], x: &Part, i: usize, out: &mut [f32; ROWS]) {
     for (b, w) in weights.chunks_exact(SIX).enumerate() {
         let at = i * x.columns + b * BLOCK;
-        let scale = x.scales[at / BLOCK];
+        let scale = x.scales[at / 32];
         for (r, out) in out.iter_mut().enumerate() {
             let mut sum = 0i32;
             for j in 0..16 {
@@ -396,9 +435,29 @@ fn six_plain(weights: &[u8], x: &Part, i: usize, out: &mut [f32; ROWS]) {
     }
 }
 
+fn eight_plain(weights: &[u8], x: &Part, i: usize, out: &mut [f32; ROWS]) {
+    for (b, w) in weights.chunks_exact(EIGHT).enumerate() {
+        let at = i * x.columns + b * BLOCK;
+        for (r, out) in out.iter_mut().enumerate() {
+            let mut value = 0.0;
+            for j in 0..8 {
+                let mut part = 0i32;
+                for k in 0..8 {
+                    for t in 0..4 {
+                        let weight = i32::from(w[(j * 8 + k) * 64 + r * 4 + t]) - 128;
+                        part += weight * i32::from(x.values[at + j * 32 + k * 4 + t]);
+                    }
+                }
+                value += part as f32 * float(w, 4096 + (j * ROWS + r) * 4) * x.scales[at / 32 + j];
+            }
+            *out += value;
+        }
+    }
+}
+
 #[cfg(target_arch = "x86_64")]
 mod x86 {
-    use super::{BLOCK, FOUR, Part, ROWS, SIX};
+    use super::{BLOCK, EIGHT, FOUR, Part, ROWS, SIX};
     use std::arch::x86_64::*;
 
     /// # Safety
@@ -449,7 +508,7 @@ mod x86 {
                         _mm512_mul_ps(_mm512_cvtepi32_ps(sum[i]), scale),
                         _mm512_mul_ps(_mm512_cvtepi32_ps(offset[i]), shift),
                     );
-                    let input = _mm512_set1_ps(*x.scales.get_unchecked(i * x.columns / BLOCK + b));
+                    let input = _mm512_set1_ps(*x.scales.get_unchecked((i * x.columns + b * BLOCK) / 32));
                     total[i] = _mm512_add_ps(total[i], _mm512_mul_ps(value, input));
                 }
             }
@@ -503,7 +562,7 @@ mod x86 {
                 }
                 let scale = _mm512_loadu_ps(w.add(3328).cast());
                 for i in 0..N {
-                    let input = _mm512_set1_ps(*x.scales.get_unchecked(i * x.columns / BLOCK + b));
+                    let input = _mm512_set1_ps(*x.scales.get_unchecked((i * x.columns + b * BLOCK) / 32));
                     let value = _mm512_mul_ps(_mm512_cvtepi32_ps(sum[i]), scale);
                     total[i] = _mm512_add_ps(total[i], _mm512_mul_ps(value, input));
                 }
@@ -512,6 +571,90 @@ mod x86 {
         for (out, total) in out.iter_mut().zip(total) {
             // SAFETY: `out` holds sixteen numbers.
             unsafe { _mm512_storeu_ps(out.as_mut_ptr(), total) };
+        }
+    }
+
+    /// # Safety
+    /// As for `four_wide`.
+    #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512vnni")]
+    pub unsafe fn eight_wide<const N: usize>(weights: &[u8], x: &Part, out: &mut [[f32; ROWS]; 4]) {
+        let mut total = [_mm512_setzero_ps(); N];
+        for (b, w) in weights.chunks_exact(EIGHT).enumerate() {
+            let w = w.as_ptr();
+            // SAFETY: every read stays inside the block `w` or inside block `b` of one of the vectors.
+            unsafe {
+                let mut value = [_mm512_setzero_ps(); N];
+                for j in 0..8 {
+                    // Two sums per vector, because each addition has to wait for the one before it.
+                    let mut first = [_mm512_setzero_si512(); N];
+                    let mut second = [_mm512_setzero_si512(); N];
+                    for (i, first) in first.iter_mut().enumerate() {
+                        let all = *x.sums32.get_unchecked((i * x.columns + b * BLOCK) / 32 + j);
+                        *first = _mm512_set1_epi32(-128 * all);
+                    }
+                    for k in 0..4 {
+                        let a = _mm512_loadu_si512(w.add((j * 8 + k * 2) * 64).cast());
+                        let b2 = _mm512_loadu_si512(w.add((j * 8 + k * 2 + 1) * 64).cast());
+                        for i in 0..N {
+                            let at = i * x.columns + b * BLOCK + j * 32 + k * 8;
+                            let q = x.values.as_ptr().add(at).cast::<i32>();
+                            first[i] = _mm512_dpbusd_epi32(first[i], a, _mm512_set1_epi32(q.read_unaligned()));
+                            let next = _mm512_set1_epi32(q.add(1).read_unaligned());
+                            second[i] = _mm512_dpbusd_epi32(second[i], b2, next);
+                        }
+                    }
+                    let scale = _mm512_loadu_ps(w.add(4096 + j * ROWS * 4).cast());
+                    for i in 0..N {
+                        let input = _mm512_set1_ps(*x.scales.get_unchecked((i * x.columns + b * BLOCK) / 32 + j));
+                        let part = _mm512_cvtepi32_ps(_mm512_add_epi32(first[i], second[i]));
+                        value[i] = _mm512_add_ps(value[i], _mm512_mul_ps(_mm512_mul_ps(part, scale), input));
+                    }
+                }
+                for i in 0..N {
+                    total[i] = _mm512_add_ps(total[i], value[i]);
+                }
+            }
+        }
+        for (out, total) in out.iter_mut().zip(total) {
+            // SAFETY: `out` holds sixteen numbers.
+            unsafe { _mm512_storeu_ps(out.as_mut_ptr(), total) };
+        }
+    }
+
+    /// # Safety
+    /// As for `four_wide`, for vector `i` only.
+    #[target_feature(enable = "avx2,fma,f16c")]
+    pub unsafe fn eight_medium(weights: &[u8], x: &Part, i: usize, out: &mut [f32; ROWS]) {
+        let middle = _mm256_set1_epi8(-128);
+        for (side, out) in out.chunks_exact_mut(8).enumerate() {
+            let mut total = _mm256_setzero_ps();
+            for (b, w) in weights.chunks_exact(EIGHT).enumerate() {
+                let w = w.as_ptr();
+                let at = i * x.columns + b * BLOCK;
+                // SAFETY: every read stays inside the block `w` or inside block `b` of the vector.
+                unsafe {
+                    let mut value = _mm256_setzero_ps();
+                    for j in 0..8 {
+                        let mut part = _mm256_setzero_si256();
+                        for k in 0..8 {
+                            let w = _mm256_loadu_si256(w.add((j * 8 + k) * 64 + side * 32).cast());
+                            let w = _mm256_xor_si256(w, middle);
+                            let q = x.values.as_ptr().add(at + j * 32 + k * 4).cast::<i32>();
+                            // The sign moves to the input. Otherwise the sum of two products would not fit 16 bits.
+                            let q = _mm256_sign_epi8(_mm256_set1_epi32(q.read_unaligned()), w);
+                            let pairs = _mm256_maddubs_epi16(_mm256_abs_epi8(w), q);
+                            part = _mm256_add_epi32(part, _mm256_madd_epi16(pairs, _mm256_set1_epi16(1)));
+                        }
+                        let scale = _mm256_loadu_ps(w.add(4096 + (j * ROWS + side * 8) * 4).cast());
+                        let input = _mm256_set1_ps(*x.scales.get_unchecked(at / 32 + j));
+                        let part = _mm256_mul_ps(_mm256_mul_ps(_mm256_cvtepi32_ps(part), scale), input);
+                        value = _mm256_add_ps(value, part);
+                    }
+                    total = _mm256_add_ps(total, value);
+                }
+            }
+            // SAFETY: `out` is a chunk of eight numbers.
+            unsafe { _mm256_storeu_ps(out.as_mut_ptr(), total) };
         }
     }
 
@@ -558,7 +701,7 @@ mod x86 {
                         _mm256_mul_ps(_mm256_cvtepi32_ps(sum), scale),
                         _mm256_mul_ps(_mm256_cvtepi32_ps(offset), shift),
                     );
-                    let input = _mm256_set1_ps(*x.scales.get_unchecked(at / BLOCK));
+                    let input = _mm256_set1_ps(*x.scales.get_unchecked(at / 32));
                     total = _mm256_add_ps(total, _mm256_mul_ps(value, input));
                 }
             }
@@ -599,7 +742,7 @@ mod x86 {
                         sum = _mm256_add_epi32(sum, _mm256_mullo_epi32(part, scale));
                     }
                     let value = _mm256_mul_ps(_mm256_cvtepi32_ps(sum), _mm256_loadu_ps(w.add(3328 + side * 32).cast()));
-                    let input = _mm256_set1_ps(*x.scales.get_unchecked(at / BLOCK));
+                    let input = _mm256_set1_ps(*x.scales.get_unchecked(at / 32));
                     total = _mm256_add_ps(total, _mm256_mul_ps(value, input));
                 }
             }
@@ -642,12 +785,12 @@ pub mod tests {
 
     /// Random weights in the file's format. The common scales are set to ordinary numbers.
     pub fn random(format: Format, rows: usize, columns: usize, noise: &mut Noise) -> Vec<u8> {
-        let (block, scales) = if format == Format::Q4K {
-            (144, 0..4)
-        } else {
-            (210, 208..210)
+        let (block, scales) = match format {
+            Format::Q4K => (144, 0..4),
+            Format::Q6K => (210, 208..210),
+            _ => (34, 0..2),
         };
-        let mut data: Vec<u8> = (0..rows * columns / BLOCK * block)
+        let mut data: Vec<u8> = (0..rows * format.row_bytes(columns).unwrap())
             .map(|_| noise.next() as u8)
             .collect();
         for b in data.chunks_exact_mut(block) {
@@ -656,6 +799,15 @@ pub mod tests {
             }
         }
         data
+    }
+
+    fn read_eight(row: &[u8]) -> Vec<f32> {
+        row.chunks_exact(34)
+            .flat_map(|b| {
+                let scale = half(u16::from_le_bytes([b[0], b[1]]));
+                b[2..].iter().map(move |&w| scale * f32::from(w as i8))
+            })
+            .collect()
     }
 
     fn read_four(row: &[u8]) -> Vec<f32> {
@@ -683,8 +835,11 @@ pub mod tests {
     fn products_are_right_and_the_same_for_every_processor_and_batch() {
         let mut noise = Noise(7);
         let (rows, columns, count) = (48, 768, 7);
-        for format in [Format::Q4K, Format::Q6K] {
-            let data = random(format, rows, columns, &mut noise);
+        for format in [Format::Q4K, Format::Q6K, Format::Q8] {
+            let mut data = random(format, rows, columns, &mut noise);
+            if format == Format::Q8 {
+                data[2..34].fill(0x80); // The largest products.
+            }
             let t = Tensor {
                 format,
                 columns,
@@ -701,7 +856,7 @@ pub mod tests {
             for level in Level::available() {
                 let inputs = Inputs::new(count, columns);
                 for (i, x) in x.chunks_exact(columns).enumerate() {
-                    unsafe { inputs.set(level, i, x) };
+                    unsafe { inputs.set(level, i, x, format == Format::Q8) };
                 }
                 let all = |x: &Inputs, count: usize| {
                     let mut out = vec![0.0; count * rows];
@@ -714,7 +869,7 @@ pub mod tests {
                 results.push(all(&inputs, count));
                 // One vector alone has to give the same as in a group, or a repeated translation could differ.
                 let alone = Inputs::new(1, columns);
-                unsafe { alone.set(level, 0, &x[5 * columns..6 * columns]) };
+                unsafe { alone.set(level, 0, &x[5 * columns..6 * columns], format == Format::Q8) };
                 assert_eq!(
                     all(&alone, 1),
                     &results.last().unwrap()[5 * rows..6 * rows],
@@ -725,10 +880,10 @@ pub mod tests {
             for r in 0..rows {
                 let row = &data[r * data.len() / rows..][..data.len() / rows];
                 let mut w = vec![0.0; columns];
-                if format == Format::Q4K {
-                    w = read_four(row)
-                } else {
-                    read_six(row, &mut w)
+                match format {
+                    Format::Q4K => w = read_four(row),
+                    Format::Q6K => read_six(row, &mut w),
+                    _ => w = read_eight(row),
                 }
                 let size: f32 = w.iter().map(|w| w * w).sum::<f32>().sqrt() * (columns as f32).sqrt();
                 for i in 0..count {
@@ -739,6 +894,32 @@ pub mod tests {
                         "{format:?} row {r}: {got} instead of {exact}"
                     );
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn missing_rows_of_the_last_panel_give_zero() {
+        let mut noise = Noise(3);
+        for format in [Format::Q4K, Format::Q6K, Format::Q8] {
+            let data = random(format, 18, 256, &mut noise);
+            let (columns, rows) = (256, 18);
+            let t = Tensor {
+                format,
+                columns,
+                rows,
+                data: &data,
+            };
+            let mut plan = Plan::default();
+            let m = plan.add(&t).unwrap();
+            assert_eq!(m.panels(), 2);
+            let store = plan.store().unwrap();
+            (0..2).for_each(|p| unsafe { store.weave(&m, p, &t) });
+            for level in Level::available() {
+                let x = Inputs::new(1, 256);
+                unsafe { x.set(level, 0, &[1.5; 256], format == Format::Q8) };
+                let done = |_, r: &[f32; ROWS]| assert!(r[2..].iter().all(|&r| r == 0.0) && r[0] != 0.0);
+                unsafe { store.multiply(level, &m, 1, &x, 1, done) };
             }
         }
     }

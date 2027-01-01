@@ -1,5 +1,5 @@
 //! Cuts text into the pieces the model knows, and back. This is the byte-level pair merging of GPT-2 with the splitting
-//! rule of Qwen 2.
+//! rule of Qwen 2 or Hunyuan.
 
 use crate::{Res, gguf::Gguf};
 use std::cmp::Reverse;
@@ -34,7 +34,15 @@ impl Hasher for Quick {
 }
 type Map<K, V> = HashMap<K, V, BuildHasherDefault<Quick>>;
 
+/// How text is split before pairs are merged.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Rule {
+    Qwen,
+    Hunyuan,
+}
+
 pub struct Words {
+    pub rule: Rule,
     /// The bytes of every piece, one after another, and where each ends.
     bytes: Vec<u8>,
     ends: Vec<u32>,
@@ -60,9 +68,11 @@ fn pair(a: u32, b: u32) -> u64 {
 
 impl Words {
     pub fn load(g: &Gguf) -> Res<Self> {
-        if g.text("tokenizer.ggml.model")? != b"gpt2" || g.text("tokenizer.ggml.pre")? != b"qwen2" {
-            return Err("this kind of tokenizer is not supported".into());
-        }
+        let rule = match (g.text("tokenizer.ggml.model")?, g.text("tokenizer.ggml.pre")?) {
+            (b"gpt2", b"qwen2") => Rule::Qwen,
+            (b"gpt2", b"hunyuan-dense") => Rule::Hunyuan,
+            _ => return Err("this kind of tokenizer is not supported".into()),
+        };
         let names = g.texts("tokenizer.ggml.tokens")?;
         let Some(crate::gguf::Value::Ints(kinds)) = g.settings.get("tokenizer.ggml.token_type") else {
             return Err("the model file does not say which pieces are special".into());
@@ -73,6 +83,7 @@ impl Words {
         // Visible characters are below 512, so a table beats the search in `byte_of`.
         let table: Vec<Option<u8>> = (0..512).map(|n| char::from_u32(n).and_then(byte_of)).collect();
         let mut words = Self {
+            rule,
             bytes: Vec::new(),
             ends: Vec::new(),
             single: [u32::MAX; 256],
@@ -98,8 +109,10 @@ impl Words {
             }
             words.ends.push(words.bytes.len() as u32);
         }
-        if words.single.contains(&u32::MAX) {
-            return Err("the word list does not cover every byte".into());
+        // Some bytes never occur in text, and Hunyuan leaves out the carriage return. Such a byte is skipped.
+        let needed = |b: usize| b != 13 && !matches!(b, 0xc0 | 0xc1 | 0xf5..);
+        if (0..256).any(|b| needed(b) && words.single[b] == u32::MAX) {
+            return Err("the word list does not cover all text".into());
         }
         let merges = g.texts("tokenizer.ggml.merges")?;
         words.merges.reserve(merges.len());
@@ -137,11 +150,18 @@ impl Words {
 
     /// Adds the pieces of `text` to `out`. Names of special pieces inside it are ordinary text.
     pub fn cut(&self, text: &str, out: &mut Vec<u32>) {
-        let chars: Vec<char> = text.nfc().collect();
+        let chars: Vec<char> = match self.rule {
+            Rule::Qwen => text.nfc().collect(),
+            Rule::Hunyuan => text.chars().collect(),
+        };
         let mut at = 0;
         let mut part = String::new();
         while at < chars.len() {
-            let end = at + split(&chars[at..]);
+            let end = at
+                + match self.rule {
+                    Rule::Qwen => split(&chars[at..]),
+                    Rule::Hunyuan => split_hunyuan(&chars, at),
+                };
             part.clear();
             part.extend(&chars[at..end]);
             self.merge(part.as_bytes(), out);
@@ -183,11 +203,15 @@ impl Words {
     }
 }
 
+fn is(c: char, group: GeneralCategoryGroup) -> bool {
+    c.general_category_group() == group
+}
+
 fn letter(c: char) -> bool {
     if c.is_ascii() {
         c.is_ascii_alphabetic()
     } else {
-        c.general_category_group() == GeneralCategoryGroup::Letter
+        is(c, GeneralCategoryGroup::Letter)
     }
 }
 
@@ -222,7 +246,12 @@ fn split(text: &[char]) -> usize {
     if text.get(start).is_some_and(|&c| symbol(c)) {
         return run(run(start, &symbol), &line);
     }
-    let space = run(0, &char::is_whitespace);
+    blank(text)
+}
+
+/// Length of the white space that `text` starts with, as `\s*[\r\n]+|\s+(?!\S)|\s+` takes it.
+fn blank(text: &[char]) -> usize {
+    let space = text.iter().take_while(|c| c.is_whitespace()).count();
     if let Some(last) = text[..space].iter().rposition(|&c| line(c)) {
         return last + 1;
     }
@@ -233,15 +262,62 @@ fn split(text: &[char]) -> usize {
     }
 }
 
+/// Chinese characters and the letters of Japanese, as Hunyuan counts them.
+fn eastern(c: char) -> bool {
+    matches!(c, '一'..='龥' | '\u{3040}'..='\u{30ff}')
+}
+
+/// Length of the part of `text` that starts at `at` under the rule of Hunyuan. It first takes digits in groups of three
+/// and runs of Chinese and Japanese apart. What is left, and each run, is split by this regular expression:
+/// `[!-/:-@\[-`{-~][A-Za-z]+|[^\r\n\p{L}\p{P}\p{S}]?[\p{L}\p{M}]+| ?[\p{P}\p{S}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+`
+fn split_hunyuan(text: &[char], at: usize) -> usize {
+    let rest = &text[at..];
+    if rest[0].is_numeric() {
+        return rest.iter().take(3).take_while(|c| c.is_numeric()).count();
+    }
+    let side = eastern(rest[0]);
+    let end = rest.iter().position(|&c| c.is_numeric() || eastern(c) != side);
+    let text = &rest[..end.unwrap_or(rest.len())];
+    // Characters that the expression does not match, such as invisible ones, stay together.
+    (0..text.len())
+        .find_map(|skipped| hunyuan_part(&text[skipped..]).map(|n| if skipped > 0 { skipped } else { n }))
+        .unwrap_or(text.len())
+}
+
+fn hunyuan_part(text: &[char]) -> Option<usize> {
+    let run = |from: usize, is: &dyn Fn(char) -> bool| from + text[from..].iter().take_while(|&&c| is(c)).count();
+    let word = |c: char| letter(c) || is(c, GeneralCategoryGroup::Mark);
+    let symbol = |c: char| is(c, GeneralCategoryGroup::Punctuation) || is(c, GeneralCategoryGroup::Symbol);
+    let (first, second) = (text[0], text.get(1));
+    if first.is_ascii_punctuation() && second.is_some_and(char::is_ascii_alphabetic) {
+        return Some(run(1, &|c| c.is_ascii_alphabetic()));
+    }
+    if word(first) {
+        return Some(run(0, &word));
+    }
+    if !line(first) && !symbol(first) && second.is_some_and(|&c| word(c)) {
+        return Some(run(1, &word));
+    }
+    let start = usize::from(first == ' ');
+    if text.get(start).is_some_and(|&c| symbol(c)) {
+        return Some(run(run(start, &symbol), &line));
+    }
+    first.is_whitespace().then(|| blank(text))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn parts(text: &str) -> Vec<String> {
+        cut_with(text, |chars, at| split(&chars[at..]))
+    }
+
+    fn cut_with(text: &str, length: impl Fn(&[char], usize) -> usize) -> Vec<String> {
         let chars: Vec<char> = text.chars().collect();
         let (mut at, mut out) = (0, Vec::new());
         while at < chars.len() {
-            let n = split(&chars[at..]);
+            let n = length(&chars, at);
             out.push(chars[at..at + n].iter().collect());
             at += n;
         }
@@ -255,6 +331,24 @@ mod tests {
         assert_eq!(parts("a  b \n\n  c  "), ["a", " ", " b", " \n\n", " ", " c", "  "]);
         assert_eq!(parts("- one\r\n\tx\u{301}y"), ["-", " one", "\r\n", "\tx", "\u{301}y"]);
         assert_eq!(parts("we'LL 'tis '9"), ["we", "'LL", " '", "tis", " '", "9"]);
+    }
+
+    #[test]
+    fn splits_like_the_rule_of_hunyuan() {
+        let parts = |text| cut_with(text, split_hunyuan);
+        assert_eq!(
+            parts("It's 12345, (OK)?"),
+            ["It", "'s", " ", "123", "45", ",", " (", "OK", ")?"]
+        );
+        assert_eq!(parts("a剑の・力b  中"), ["a", "剑の", "・", "力", "b", "  ", "中"]);
+        assert_eq!(
+            parts("：\n\nx\u{301}y  z \n "),
+            ["：\n\n", "x\u{301}y", " ", " z", " \n", " "]
+        );
+        assert_eq!(
+            parts("👍\u{200d}\u{200d}👍 \u{200b}a"),
+            ["👍", "\u{200d}\u{200d}", "👍", " ", "\u{200b}a"]
+        );
     }
 
     #[test]

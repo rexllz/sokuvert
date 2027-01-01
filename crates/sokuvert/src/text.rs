@@ -3,10 +3,11 @@
 
 use crate::Res;
 use memmap2::Mmap;
+use sokuvert_engine::Language;
 use std::{collections::HashMap, fs::File, ops::Range, process::Command};
 use swash::scale::{Render, ScaleContext, Source, StrikeWith, image::Content};
 use swash::shape::ShapeContext;
-use swash::text::{Language, Script};
+use swash::text::{Language as Tag, Script};
 use swash::zeno::{Format, Vector};
 use swash::{CacheKey, FontRef};
 
@@ -138,7 +139,7 @@ fn is_shared(c: char) -> bool {
 
 /// Whether a line may end between two neighbors.
 fn can_break(before: char, after: char) -> bool {
-    const NEVER_FIRST: &str = "，。、；：？！）》」』】〕〉”’…—·,.;:?!)]}%％～";
+    const NEVER_FIRST: &str = "，。、；：？！）》」』】〕〉”’…—·,.;:?!)]}%％～ーっゃゅょッャュョ々";
     const NEVER_LAST: &str = "（《「『【〔〈“‘([{$￥#";
     if after == ' ' || NEVER_FIRST.contains(after) || NEVER_LAST.contains(before) {
         return false;
@@ -157,8 +158,9 @@ impl Fonts {
         })
     }
 
-    fn face_for(&mut self, c: char, chinese: bool) -> usize {
-        let order = if chinese && is_shared(c) || is_wide(c) {
+    fn face_for(&mut self, c: char, language: Language) -> usize {
+        let eastern = matches!(language, Language::Chinese | Language::Japanese | Language::Korean);
+        let order = if eastern && is_shared(c) || is_wide(c) {
             [1, 0]
         } else {
             [0, 1]
@@ -182,8 +184,9 @@ impl Fonts {
         0
     }
 
-    /// Arranges `text` in lines of at most `width` pixels. `chinese` chooses the look of shared punctuation.
-    pub fn arrange(&mut self, text: &str, size: f32, width: f32, chinese: bool) -> Layout {
+    /// Arranges `text` in lines of at most `width` pixels. `language` chooses the look of punctuation and of
+    /// characters that several countries share.
+    pub fn arrange(&mut self, text: &str, size: f32, width: f32, language: Language) -> Layout {
         let metrics = self.faces[0].font().metrics(&[]).scale(size);
         let line_height = (size * 1.5).round();
         let baseline = ((line_height - metrics.ascent - metrics.descent) / 2.0 + metrics.ascent).round();
@@ -195,7 +198,7 @@ impl Fonts {
         };
         let mut start = 0;
         for paragraph in text.split('\n') {
-            let (clusters, glyphs) = self.shape(paragraph, start, size, chinese);
+            let (clusters, glyphs) = self.shape(paragraph, start, size, language);
             let end = start + paragraph.len();
             let mut from = 0;
             while from < clusters.len() {
@@ -216,7 +219,7 @@ impl Fonts {
         layout
     }
 
-    fn shape(&mut self, text: &str, offset: usize, size: f32, chinese: bool) -> (Vec<Cluster>, Vec<Glyph>) {
+    fn shape(&mut self, text: &str, offset: usize, size: f32, language: Language) -> (Vec<Cluster>, Vec<Glyph>) {
         let (mut clusters, mut glyphs) = (Vec::new(), Vec::new());
         let mut runs: Vec<(usize, Range<usize>)> = Vec::new();
         for (at, c) in text.char_indices() {
@@ -224,7 +227,7 @@ impl Fonts {
             // A space looks the same everywhere. Keeping it in the run avoids many short runs.
             let face = match runs.last() {
                 Some(&(face, _)) if c == ' ' && self.faces[face].has(c) => face,
-                _ => self.face_for(c, chinese),
+                _ => self.face_for(c, language),
             };
             match runs.last_mut() {
                 Some((last, range)) if *last == face => range.end = end,
@@ -233,20 +236,19 @@ impl Fonts {
         }
         for (face, range) in runs {
             let part = &text[range.clone()];
-            let (script, language) = if face == 1 {
-                // One font file covers all of East Asia. The language selects the mainland shapes of the characters.
-                (Script::Han, Language::parse("zh-Hans"))
+            let (script, tag) = if face == 1 {
+                // One font file covers all of East Asia. The language selects the shapes of the characters.
+                let tag = match language {
+                    Language::Japanese => "ja",
+                    Language::Korean => "ko",
+                    _ => "zh-Hans",
+                };
+                (Script::Han, Tag::parse(tag))
             } else {
-                (Script::Latin, Language::parse("en"))
+                (Script::Latin, Tag::parse("en"))
             };
             let font = self.faces[face].font();
-            let mut shaper = self
-                .shape
-                .builder(font)
-                .script(script)
-                .language(language)
-                .size(size)
-                .build();
+            let mut shaper = self.shape.builder(font).script(script).language(tag).size(size).build();
             shaper.add_str(part);
             shaper.shape_with(|cluster| {
                 let source = &part[cluster.source.to_range()];
@@ -504,7 +506,7 @@ mod tests {
     fn chinese_text_gets_mainland_shapes() {
         let mut fonts = Fonts::load().unwrap();
         // The font draws these differently for Korea, Japan and the mainland.
-        let layout = fonts.arrange("直骨“”a", 20.0, 1000.0, true);
+        let layout = fonts.arrange("直骨“”a", 20.0, 1000.0, Language::Chinese);
         let glyphs = &layout.lines[0].glyphs;
         assert_eq!(glyphs.iter().map(|g| g.face).collect::<Vec<_>>(), [1, 1, 1, 1, 0]);
         assert!(layout.width > 60.0);

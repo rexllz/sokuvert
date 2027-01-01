@@ -1,4 +1,4 @@
-//! The Qwen3 network: what each word of a text adds to the understanding of the words after it.
+//! The network of Qwen3 and Hunyuan: what each word of a text adds to the understanding of the words after it.
 
 use crate::cpu::Level;
 use crate::gguf::{Format, Gguf, Tensor};
@@ -41,6 +41,8 @@ struct Shape {
     base: f32,
     epsilon: f32,
     limit: usize,
+    /// Hunyuan turns queries and keys by their position before it evens them out. Qwen3 does it the other way round.
+    turn_first: bool,
 }
 
 struct Scratch {
@@ -93,26 +95,32 @@ impl Memory {
 
 impl Model {
     pub fn load(file: Arc<Mmap>, g: &Gguf, threads: usize, level: Level) -> Res<Self> {
-        if g.text("general.architecture")? != b"qwen3" {
-            return Err("only Qwen3 models are supported".into());
-        }
-        let width = g.int("qwen3.embedding_length")?;
+        // Both networks are the same but for one step.
+        let (kind, turn_first) = match g.text("general.architecture")? {
+            b"qwen3" => ("qwen3", false),
+            b"hunyuan-dense" => ("hunyuan-dense", true),
+            _ => return Err("only Qwen3 and Hunyuan models are supported".into()),
+        };
+        let int = |name: &str| g.int(&format!("{kind}.{name}"));
+        let float = |name: &str| g.float(&format!("{kind}.{name}"));
+        let width = int("embedding_length")?;
         let shape = Shape {
             width,
-            inner: g.int("qwen3.feed_forward_length")?,
-            heads: g.int("qwen3.attention.head_count")?,
-            shared: g.int("qwen3.attention.head_count_kv")?,
-            head: g.int("qwen3.attention.key_length")?,
+            inner: int("feed_forward_length")?,
+            heads: int("attention.head_count")?,
+            shared: int("attention.head_count_kv")?,
+            head: int("attention.key_length")?,
             vocabulary: g.texts("tokenizer.ggml.tokens")?.len(),
-            base: g.float("qwen3.rope.freq_base")?,
-            epsilon: g.float("qwen3.attention.layer_norm_rms_epsilon")?,
-            limit: g.int("qwen3.context_length")?,
+            base: float("rope.freq_base")?,
+            epsilon: float("attention.layer_norm_rms_epsilon")?,
+            limit: int("context_length")?,
+            turn_first,
         };
         let s = &shape;
         if s.shared == 0
             || !s.heads.is_multiple_of(s.shared)
             || !s.head.is_multiple_of(16)
-            || s.head != g.int("qwen3.attention.value_length")?
+            || s.head != int("attention.value_length")?
             || [s.width, s.inner, s.heads * s.head]
                 .iter()
                 .any(|n| *n == 0 || !n.is_multiple_of(256))
@@ -129,7 +137,7 @@ impl Model {
         let choose = matrix("token_embd.weight".into(), s.width, s.vocabulary)?;
         let (wide, narrow) = (s.heads * s.head, s.shared * s.head);
         let mut layers = Vec::new();
-        for n in 0..g.int("qwen3.block_count")? {
+        for n in 0..int("block_count")? {
             let name = |part: &str| format!("blk.{n}.{part}.weight");
             layers.push(Layer {
                 attention_norm: g.floats(&name("attn_norm"), s.width)?,
@@ -144,6 +152,13 @@ impl Model {
                 up: matrix(name("ffn_up"), s.width, s.inner)?,
                 down: matrix(name("ffn_down"), s.inner, s.width)?,
             });
+        }
+        let even = |a: &Matrix, b: &Matrix| a.is_fine() == b.is_fine();
+        if !layers
+            .iter()
+            .all(|l| even(&l.query, &l.key) && even(&l.query, &l.value) && even(&l.gate, &l.up))
+        {
+            return Err("matrices that share their inputs have different formats".into());
         }
         if g.tensors.contains_key("output.weight") || all[0].format != Format::Q6K {
             return Err("the model has an unsupported last layer".into());
@@ -240,6 +255,16 @@ impl Model {
         let best: Vec<AtomicU64> = (0..want).map(|_| AtomicU64::new(0)).collect();
         let scale = 1.0 / (s.head as f32).sqrt();
 
+        let place_in_text = |x: &mut [f32], norm: &[f32], turn: &[f32], out: &mut [f32]| {
+            if s.turn_first {
+                math::rotate(level, x, turn);
+            }
+            math::norm(level, x, norm, s.epsilon, out);
+            if !s.turn_first {
+                math::rotate(level, out, turn);
+            }
+        };
+
         // SAFETY: between two barriers each part of a buffer is either only read, or used by the one thread that got
         // that word, head or panel. `share`, `spread` and `each` end with a barrier.
         self.team.run(&|m| unsafe {
@@ -260,7 +285,7 @@ impl Model {
                 m.each(count, |i| {
                     let x = c.x.view(i * s.width, s.width);
                     math::norm(level, x, &layer.attention_norm, s.epsilon, &mut line[..s.width]);
-                    c.small.set(level, i, &line[..s.width]);
+                    c.small.set(level, i, &line[..s.width], layer.query.is_fine());
                 });
                 let (q, k) = (layer.query.panels(), layer.key.panels());
                 m.spread(q + k + layer.value.panels(), |range| {
@@ -280,13 +305,11 @@ impl Model {
                     let chunk = &memories[part][position / CHUNK];
                     let at = position % CHUNK * s.head;
                     for q in c.query.part(i * wide, wide).chunks_exact_mut(s.head) {
-                        math::norm(level, q, &layer.query_norm, s.epsilon, &mut line[..s.head]);
-                        math::rotate(level, &mut line[..s.head], turn);
+                        place_in_text(q, &layer.query_norm, turn, &mut line[..s.head]);
                         q.copy_from_slice(&line[..s.head]);
                     }
-                    for (h, k) in c.key.view(i * narrow, narrow).chunks_exact(s.head).enumerate() {
-                        math::norm(level, k, &layer.key_norm, s.epsilon, &mut line[..s.head]);
-                        math::rotate(level, &mut line[..s.head], turn);
+                    for (h, k) in c.key.part(i * narrow, narrow).chunks_exact_mut(s.head).enumerate() {
+                        place_in_text(k, &layer.key_norm, turn, &mut line[..s.head]);
                         math::store_half(level, &line[..s.head], chunk.part(place(n, 0, h) + at, s.head));
                     }
                     for (h, v) in c.value.view(i * narrow, narrow).chunks_exact(s.head).enumerate() {
@@ -309,7 +332,10 @@ impl Model {
                         }
                     }
                 });
-                m.each(count, |i| c.heads.set(level, i, c.query.view(i * wide, wide)));
+                m.each(count, |i| {
+                    c.heads
+                        .set(level, i, c.query.view(i * wide, wide), layer.output.is_fine())
+                });
                 m.spread(layer.output.panels(), |range| {
                     for p in range {
                         store.multiply(level, &layer.output, p, &c.heads, count, |i, r| {
@@ -320,7 +346,7 @@ impl Model {
                 m.each(count, |i| {
                     let x = c.x.view(i * s.width, s.width);
                     math::norm(level, x, &layer.forward_norm, s.epsilon, &mut line[..s.width]);
-                    c.small.set(level, i, &line[..s.width]);
+                    c.small.set(level, i, &line[..s.width], layer.gate.is_fine());
                 });
                 let gates = layer.gate.panels();
                 m.spread(gates * 2, |range| {
@@ -335,7 +361,7 @@ impl Model {
                 m.each(count, |i| {
                     let gate = c.gate.part(i * s.inner, s.inner);
                     math::swiglu(level, gate, c.up.view(i * s.inner, s.inner));
-                    c.large.set(level, i, gate);
+                    c.large.set(level, i, gate, layer.down.is_fine());
                 });
                 m.spread(layer.down.panels(), |range| {
                     for p in range {
@@ -351,13 +377,13 @@ impl Model {
             m.each(want, |i| {
                 let x = c.x.view(asked[i] * s.width, s.width);
                 math::norm(level, x, &self.last_norm, s.epsilon, &mut line[..s.width]);
-                c.small.set(level, i, &line[..s.width]);
+                c.small.set(level, i, &line[..s.width], self.choose.is_fine());
             });
             m.spread(self.choose.panels(), |range| {
                 let mut top = [0u64; BATCH];
                 for p in range {
                     store.multiply(level, &self.choose, p, &c.small, want, |i, r| {
-                        for (row, &score) in r.iter().enumerate() {
+                        for (row, &score) in r.iter().enumerate().take(s.vocabulary - p * ROWS) {
                             top[i] = top[i].max(rank(score, (p * ROWS + row) as u32));
                         }
                     });

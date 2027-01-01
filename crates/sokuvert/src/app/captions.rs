@@ -3,6 +3,7 @@
 //! The bar is there only while somebody speaks. It never takes the pointer or the keyboard.
 
 use super::*;
+use crate::config::Route;
 use crate::listen::Listener;
 use std::collections::VecDeque;
 
@@ -59,6 +60,17 @@ pub struct Captions {
 /// One word is not worth a translation that changes with the next one.
 fn is_worth_it(open: &str) -> bool {
     open.contains(' ') || open.chars().filter(|c| !c.is_ascii()).count() >= 3
+}
+
+/// The speech model knows only Chinese and English, whatever its words look like.
+fn route(text: &str) -> Route {
+    let from = match Language::of(text, &[]) {
+        Source::Known(Language::Chinese) => Language::Chinese,
+        _ => Language::English,
+    };
+    let (from, large) = (Source::Known(from), false);
+    let to = Language::target(from, Language::Chinese);
+    Route { from, to, large }
 }
 
 impl Captions {
@@ -161,7 +173,7 @@ impl Captions {
                 self.settle(same);
                 continue;
             }
-            let id = worker.ask(text.clone());
+            let id = worker.ask(text.clone(), route(&text));
             self.asked = Some(Asked { id, text, ended: true });
         }
         if self.asked.is_some() || self.open == self.live_of || !is_worth_it(&self.open) {
@@ -172,7 +184,7 @@ impl Captions {
             let text = self.open.clone();
             self.asked_at = Some(Instant::now());
             self.asked = Some(Asked {
-                id: worker.ask(text.clone()),
+                id: worker.ask(text.clone(), route(&text)),
                 text,
                 ended: false,
             });
@@ -340,9 +352,12 @@ impl App {
         };
         let most = WIDEST.min(screen * 0.8);
         // The marks look right for the language that is shown, which is the other one than what is spoken.
-        let chinese = Language::to_read(&text) == Language::English;
+        let language = match Language::of(&text, &[]) {
+            Source::Known(l) => l,
+            Source::Other => Language::English,
+        };
         let size = (self.config.font_size * LARGER).round();
-        let layout = self.fonts.arrange(&text, size * scale, most * scale, chinese);
+        let layout = self.fonts.arrange(&text, size * scale, most * scale, language);
         let lines = layout.lines.len().saturating_sub(LINES)..layout.lines.len();
         let widest = layout.lines[lines.clone()].iter().map(|l| l.width).fold(0.0, f32::max) / scale;
         let (w, h) = (

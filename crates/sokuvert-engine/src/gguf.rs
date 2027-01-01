@@ -17,6 +17,7 @@ pub enum Format {
     F32,
     Q4K,
     Q6K,
+    Q8,
     Unknown(u32),
 }
 
@@ -30,6 +31,7 @@ impl Format {
             Self::F32 => columns.checked_mul(4),
             Self::Q4K if columns.is_multiple_of(BLOCK) => Some(columns / BLOCK * 144),
             Self::Q6K if columns.is_multiple_of(BLOCK) => Some(columns / BLOCK * 210),
+            Self::Q8 if columns.is_multiple_of(BLOCK) => Some(columns / 32 * 34),
             _ => None,
         }
     }
@@ -137,6 +139,7 @@ impl<'a> Gguf<'a> {
                 0 => Format::F32,
                 12 => Format::Q4K,
                 14 => Format::Q6K,
+                8 => Format::Q8,
                 other => Format::Unknown(other),
             };
             found.push((name, sizes, format, r.size()?));

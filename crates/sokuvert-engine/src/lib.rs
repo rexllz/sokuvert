@@ -1,4 +1,5 @@
-//! Translates between Chinese and English on the processor, with a small Qwen3 model from a GGUF file.
+//! Translates on the processor with a small language model from a GGUF file: Rikai between Chinese and English, or Hy-MT3
+//! between many languages.
 //!
 //! It does one thing: one text at a time, with the shortest possible wait. What the model has read stays in memory, so a
 //! text that only grew or changed at its end is read again from there. Long texts are cut into pieces that are translated
@@ -6,6 +7,7 @@
 
 mod cpu;
 mod gguf;
+mod language;
 mod math;
 mod matrix;
 mod model;
@@ -16,7 +18,9 @@ mod words;
 use memmap2::{Mmap, UncheckedAdvice};
 use model::{BATCH, Memory, Model, Part};
 use std::{fs::File, ops::ControlFlow, path::Path, sync::Arc, time::Duration, time::Instant};
-use words::Words;
+use words::{Rule, Words};
+
+pub use language::{Language, Source};
 
 pub type Error = Box<dyn std::error::Error + Send + Sync>;
 pub type Res<T> = Result<T, Error>;
@@ -27,46 +31,6 @@ const GUESS: usize = 3;
 
 /// How many pieces of a long text are translated side by side.
 const LANES: usize = 8;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Language {
-    Chinese,
-    English,
-}
-
-impl Language {
-    /// The language to translate `text` into: English if it is mostly Chinese, otherwise Chinese. A Chinese character
-    /// counts as much as a word in Latin letters, so a Chinese sentence with a few English names is still Chinese.
-    pub fn to_read(text: &str) -> Self {
-        let chinese = text
-            .chars()
-            .filter(|&c| matches!(c, '\u{3400}'..='\u{9fff}' | '\u{20000}'..='\u{3ffff}'))
-            .count();
-        let words = text
-            .split(|c: char| !c.is_ascii_alphabetic())
-            .filter(|w| !w.is_empty())
-            .count();
-        if chinese > 0 && chinese >= words {
-            Self::English
-        } else {
-            Self::Chinese
-        }
-    }
-
-    /// Whether `text` is mostly in a script of another language, such as Japanese, Korean or Russian. The model knows
-    /// only Chinese and English, and would make something up.
-    pub fn is_other(text: &str) -> bool {
-        let (mut ours, mut other) = (0, 0);
-        for c in text.chars().filter(|c| c.is_alphabetic()) {
-            match c {
-                '\u{0}'..='\u{24f}' | '\u{3400}'..='\u{9fff}' | '\u{20000}'..='\u{3ffff}' => ours += 1,
-                _ => other += 1,
-            }
-        }
-        // Japanese mixes its own letters with Chinese characters, so a third is enough.
-        other * 2 > ours
-    }
-}
 
 /// How a translation went.
 #[derive(Clone, Copy, Debug, Default)]
@@ -108,9 +72,10 @@ struct Session {
 pub struct Translator {
     model: Model,
     words: Words,
-    begin: u32,
+    /// The piece that ends an answer.
     end: u32,
-    sessions: [[Session; LANES]; 2],
+    /// By the language of the translation.
+    sessions: Vec<[Session; LANES]>,
 }
 
 impl Translator {
@@ -143,14 +108,18 @@ impl Translator {
         // Most of the file was copied and is not needed again. What is, the system brings back by itself.
         // SAFETY: nothing was changed in this read-only view of a file, so nothing can be lost.
         unsafe { file.unchecked_advise(UncheckedAdvice::DontNeed)? };
-        let (begin, end) = (words.special("<|im_start|>")?, words.special("<|im_end|>")?);
-        Ok(Self {
+        let end = words.special(match words.rule {
+            Rule::Qwen => "<|im_end|>",
+            Rule::Hunyuan => "<｜hy_place▁holder▁no▁2｜>",
+        })?;
+        let translator = Self {
             model,
             words,
-            begin,
             end,
-            sessions: Default::default(),
-        })
+            sessions: Language::ALL.map(|_| Default::default()).into(),
+        };
+        translator.request("", Language::Chinese)?; // Fails if the model lacks a piece that requests need.
+        Ok(translator)
     }
 
     pub fn threads(&self) -> usize {
@@ -158,26 +127,47 @@ impl Translator {
     }
 
     /// The request in the exact form that the model was trained on.
-    fn request(&self, text: &str, to: Language) -> Vec<u32> {
-        let name = if to == Language::Chinese { "中文" } else { "英语" };
-        let mut words = vec![self.begin];
-        let order = format!("user\n将以下文本翻译为{name}，注意只需要输出翻译后的结果，不要额外解释：\n\n{text}");
-        self.words.cut(&order, &mut words);
-        words.push(self.end);
-        self.words.cut("\n", &mut words);
-        words.push(self.begin);
-        self.words.cut("assistant\n", &mut words);
-        words
+    fn request(&self, text: &str, to: Language) -> Res<Vec<u32>> {
+        let order = if to.is_basic() && self.words.rule == Rule::Qwen || to == Language::Chinese {
+            let name = to.chinese_name();
+            format!("将以下文本翻译为{name}，注意只需要输出翻译后的结果，不要额外解释：\n\n{text}")
+        } else {
+            let name = to.name();
+            format!(
+                "Translate the following text into {name}. Note that you should only output the translated result without \
+                 any additional explanation:\n\n{text}"
+            )
+        };
+        let mut words = Vec::new();
+        match self.words.rule {
+            Rule::Qwen if !to.is_basic() => return Err("this model knows only Chinese and English".into()),
+            Rule::Qwen => {
+                let begin = self.words.special("<|im_start|>")?;
+                words.push(begin);
+                self.words.cut(&format!("user\n{order}"), &mut words);
+                words.push(self.end);
+                self.words.cut("\n", &mut words);
+                words.push(begin);
+                self.words.cut("assistant\n", &mut words);
+            }
+            Rule::Hunyuan => {
+                words.push(self.words.special("<｜hy_begin▁of▁sentence｜>")?);
+                words.push(self.words.special("<｜hy_User｜>")?);
+                self.words.cut(&order, &mut words);
+                words.push(self.words.special("<｜hy_Assistant｜>")?);
+            }
+        }
+        Ok(words)
     }
 
     /// Reads the part of every request that is always the same, so that the first translation is as fast as the next.
-    pub fn warm_up(&mut self) {
-        for to in [Language::Chinese, Language::English] {
-            let words = self.request("", to);
+    pub fn warm_up(&mut self, to: &[Language]) -> Res<()> {
+        for &to in to {
+            let (words, other) = (self.request("", to)?, self.request("a", to)?);
+            let same = words.iter().zip(&other).take_while(|(a, b)| a == b).count();
             let session = &mut self.sessions[to as usize][0];
-            session.keep(&words);
-            // The end differs as soon as there is text.
-            let new = &words[session.words.len()..words.len() - 5];
+            session.keep(&words[..same]);
+            let new = &words[session.words.len()..same];
             let (memory, want) = (&mut session.memory, 0);
             self.model.read(&mut [Part {
                 memory,
@@ -186,6 +176,7 @@ impl Translator {
             }]);
             session.words.extend(new);
         }
+        Ok(())
     }
 
     /// Translates `text`. `write` gets each new part of the translation as soon as it is known, and can stop it.
@@ -210,7 +201,7 @@ impl Translator {
         while shown < pieces.len() {
             for (n, lane) in lanes.iter_mut().enumerate() {
                 if lane.is_none() && next < pieces.len() {
-                    let request = self.request(&text[pieces[next].clone()], to);
+                    let request = self.request(&text[pieces[next].clone()], to)?;
                     if request.len() + most(&request) + GUESS > self.model.limit() {
                         return Err("the model cannot read that much at once".into());
                     }
@@ -285,8 +276,12 @@ impl Translator {
                 shown += 1;
                 if let Some(piece) = pieces.get(shown) {
                     let gap = &text[pieces[shown - 1].end..piece.start];
-                    // Chinese has no space between sentences.
-                    let space = if to == Language::Chinese { "" } else { " " };
+                    // Chinese and Japanese have no space between sentences.
+                    let space = if matches!(to, Language::Chinese | Language::Japanese) {
+                        ""
+                    } else {
+                        " "
+                    };
                     stop |= write(if gap.contains('\n') { gap } else { space }).is_break();
                 }
             }
@@ -364,7 +359,7 @@ impl Translator {
     }
 }
 
-/// Neither language needs twice as many words as the other. This only ends a translation that repeats itself.
+/// No language needs twice as many words as another. This only ends a translation that repeats itself.
 fn most(request: &[u32]) -> usize {
     request.len() * 2 + 64
 }
@@ -399,31 +394,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn picks_the_other_language() {
-        for text in ["这把剑怎么升级？", "在 Steam 里买 Stellar Blade 的 DLC", "伊芙"] {
-            assert_eq!(Language::to_read(text), Language::English, "{text}");
-        }
-        for text in ["Nanosuit", "The word 剑 means sword in Chinese", "42", ""] {
-            assert_eq!(Language::to_read(text), Language::Chinese, "{text}");
-        }
-    }
-
-    #[test]
-    fn notices_other_languages() {
-        for text in [
-            "日本語のテキストです",
-            "한국어",
-            "Привет, мир",
-            "この剣はどこで買えますか",
-        ] {
-            assert!(Language::is_other(text), "{text}");
-        }
-        for text in ["café naïve", "“の” is a Japanese letter", "这把剑叫 Ω", "42!", "𠮷野家"] {
-            assert!(!Language::is_other(text), "{text}");
-        }
-    }
-
-    #[test]
     fn guesses_come_from_the_nearest_place() {
         let hints = [1, 2, 3, 4, 1, 2, 5, 6, 7, 8];
         assert_eq!(guess(&hints, &[1, 2]), [3, 4, 1]);
@@ -441,7 +411,8 @@ mod tests {
 
     fn all(t: &mut Translator, text: &str) -> (String, Report) {
         let mut out = String::new();
-        let report = t.translate(text, Language::to_read(text), |part| {
+        let to = Language::target(Language::of(text, &[]), Language::Chinese);
+        let report = t.translate(text, to, |part| {
             out += part;
             ControlFlow::Continue(())
         });
@@ -496,7 +467,7 @@ mod tests {
             ),
         ];
         for (text, words) in expected {
-            let request = t.request(text, Language::to_read(text));
+            let request = t.request(text, Language::Chinese).unwrap();
             assert_eq!(&request[21..request.len() - 5], words, "{text}");
         }
     }
@@ -576,5 +547,85 @@ mod tests {
         }
         assert_eq!(together, alone);
         assert_eq!(together, all(&mut t, &text).0, "what is remembered must not matter");
+    }
+
+    /// Needs the model for many languages: `SOKUVERT_LARGE_MODEL=FILE`
+    fn large_model() -> Translator {
+        let file = std::env::var("SOKUVERT_LARGE_MODEL").expect("SOKUVERT_LARGE_MODEL names the model file");
+        Translator::load(Path::new(&file), None).unwrap()
+    }
+
+    #[test]
+    #[ignore = "needs the model for many languages"]
+    fn the_large_model_cuts_text_like_llama_cpp() {
+        let t = large_model();
+        let expected: [(&str, &[u32]); 3] = [
+            (
+                "a\u{200b}\u{200d} b 👍🏽\u{200d}🚀 #hash (x) $99.99 1,234,567²",
+                &[
+                    64, 31345, 273, 104596, 221, 14341, 223, 121, 14548, 14341, 234, 208, 1611, 24140, 341, 87, 8, 475,
+                    3227, 13, 3227, 206, 16, 11, 18305, 11, 29226, 9259,
+                ],
+            ),
+            (
+                "ア・イー゛゠漢々字〆 ｶﾀｶﾅ\u{3000}全角\u{3000}１２３",
+                &[
+                    14887, 13270, 12506, 6105, 1271, 235, 1271, 240, 118176, 57732, 1708, 264, 214, 206, 5061, 114,
+                    169, 122, 208, 5061, 114, 169, 122, 213, 3055, 762, 1557, 3055, 31855, 39007, 52919,
+                ],
+            ),
+            (
+                "don't WE'LL --flag _x_ <b>bold</b> C++ C# é́ नमस्ते",
+                &[
+                    25328, 1638, 57657, 6, 10236, 3811, 31426, 2697, 87, 62, 707, 65, 29, 40782, 1291, 65, 29, 368,
+                    2283, 368, 2, 5784, 29699, 50774, 35547, 31503, 66855, 14220,
+                ],
+            ),
+        ];
+        for (text, words) in expected {
+            let mut found = Vec::new();
+            t.words.cut(text, &mut found);
+            assert_eq!(found, words, "{text}");
+        }
+    }
+
+    #[test]
+    #[ignore = "needs the model for many languages"]
+    fn the_large_model_translates_between_many_languages() {
+        use Language::*;
+        let mut t = large_model();
+        t.warm_up(&[Chinese]).unwrap();
+        for (text, to, answer) in [
+            (
+                "저는 내일 친구와 함께 영화를 보러 갈 거예요.",
+                Chinese,
+                "我明天会和朋友一起去看电影。",
+            ),
+            (
+                "¿Dónde está la estación de tren más cercana?",
+                Chinese,
+                "最近的火车站在哪里？",
+            ),
+            (
+                "この門は夜明けまで開かない。",
+                English,
+                "This gate does not open until dawn.",
+            ),
+        ] {
+            let mut out = String::new();
+            let show = |part: &str| {
+                out += part;
+                ControlFlow::Continue(())
+            };
+            assert!(t.translate(text, to, show).unwrap().complete);
+            assert_eq!(out, answer);
+        }
+    }
+
+    #[test]
+    #[ignore = "needs the model"]
+    fn the_small_model_refuses_other_languages() {
+        let result = model().translate("Hello", Language::Japanese, |_| ControlFlow::Continue(()));
+        assert!(result.is_err());
     }
 }

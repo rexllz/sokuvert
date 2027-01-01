@@ -1,6 +1,7 @@
 //! Settings. All are optional. The file has one `name = value` per line.
 
 use crate::{Res, text::Color};
+use sokuvert_engine::{Language, Source};
 use std::{env, path::PathBuf, time::Duration};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -26,6 +27,15 @@ const LIGHT: Colors = Colors {
     accent: Color([28, 98, 214, 255]),
 };
 
+/// What to do with a text: the language it seems to be in, the one to translate it into, and which model does that.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Route {
+    pub from: Source,
+    pub to: Language,
+    /// The large model for many languages instead of the fast one for Chinese and English.
+    pub large: bool,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Config {
     colors: [Option<Color>; 4],
@@ -35,11 +45,17 @@ pub struct Config {
     pub keep: Duration,
     pub threads: Option<usize>,
     pub model: PathBuf,
+    /// The model for other languages than Chinese and English.
+    pub large_model: PathBuf,
+    /// The other languages that the reader meets. They are recognized in shorter texts.
+    pub languages: Vec<Language>,
+    /// What these are translated into.
+    pub into: Language,
     /// The folder with the speech model for subtitles.
     pub speech: PathBuf,
     /// The sound output to write subtitles for, instead of the usual one.
     pub listen_to: Option<String>,
-    /// The command to start instead of the panel if the selected text is neither Chinese nor English.
+    /// The command to start instead of the panel if no model can translate the selected text.
     pub other: Option<String>,
 }
 
@@ -51,6 +67,11 @@ fn folder(variable: &str, usual: &str) -> Res<PathBuf> {
     Ok(PathBuf::from(env::var_os("HOME").ok_or("HOME is not set")?)
         .join(usual)
         .join("sokuvert"))
+}
+
+/// Where `sokuvert setup` writes down the chosen languages. The settings themselves belong to the user.
+pub fn choice() -> Res<PathBuf> {
+    Ok(folder("XDG_DATA_HOME", ".local/share")?.join("languages"))
 }
 
 fn color(text: &str) -> Option<Color> {
@@ -72,6 +93,9 @@ impl Config {
             keep: Duration::from_secs(15 * 60),
             threads: None,
             model: folder("XDG_DATA_HOME", ".local/share")?.join("rikai-0.5b-q4_k_m.gguf"),
+            large_model: folder("XDG_DATA_HOME", ".local/share")?.join("hy-mt3-1.8b-q4_k_m.gguf"),
+            languages: Vec::new(),
+            into: Language::Chinese,
             speech: folder("XDG_DATA_HOME", ".local/share")?.join("x-asr-zh-en"),
             listen_to: None,
             other: None,
@@ -79,14 +103,35 @@ impl Config {
     }
 
     pub fn load() -> Res<Self> {
-        let file = folder("XDG_CONFIG_HOME", ".config")?.join("config");
         let mut config = Self::standard()?;
-        match std::fs::read_to_string(&file) {
-            Ok(text) => config.read(&text).map_err(|e| format!("{}: {e}", file.display()))?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(format!("cannot read {}: {e}", file.display()).into()),
+        for file in [choice()?, folder("XDG_CONFIG_HOME", ".config")?.join("config")] {
+            match std::fs::read_to_string(&file) {
+                Ok(text) => config.read(&text).map_err(|e| format!("{}: {e}", file.display()))?,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(format!("cannot read {}: {e}", file.display()).into()),
+            }
         }
         Ok(config)
+    }
+
+    /// How to translate `text`, or why it is not possible.
+    pub fn route(&self, text: &str) -> Result<Route, String> {
+        self.route_with(text, self.model.exists(), self.large_model.exists())
+    }
+
+    fn route_with(&self, text: &str, small: bool, large: bool) -> Result<Route, String> {
+        let from = Language::of(text, &self.languages);
+        let to = Language::target(from, self.into);
+        let basic = matches!(from, Source::Known(l) if l.is_basic());
+        if !basic && !large {
+            return Err(match from {
+                Source::Known(l) => format!("This looks like {}. Run: sokuvert setup {}", l.name(), l.code()),
+                Source::Other => "This is another language. Run: sokuvert help".into(),
+            });
+        }
+        // Without the small model, the large one translates everything.
+        let large = large && !(basic && small);
+        Ok(Route { from, to, large })
     }
 
     fn read(&mut self, text: &str) -> Res<()> {
@@ -123,6 +168,15 @@ impl Config {
                 "threads" => self.threads = Some(number(1.0, 256.0)? as usize),
                 "model" => self.model = PathBuf::from(value),
                 "listen-to" => self.listen_to = Some(value.into()).filter(|v: &String| !v.is_empty()),
+                "languages" => {
+                    let codes = value.split_whitespace().map(Language::from_code);
+                    self.languages = codes.collect::<Option<_>>().ok_or_else(wrong)?;
+                }
+                "into" => {
+                    self.into = Language::from_code(value)
+                        .filter(|l| l.can_be_shown())
+                        .ok_or_else(wrong)?
+                }
                 "other" => self.other = Some(value.into()).filter(|v: &String| !v.is_empty()),
                 _ => return Err(wrong().into()),
             }
@@ -148,6 +202,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn every_text_finds_its_model() {
+        let mut c = Config::standard().unwrap();
+        let route = |c: &Config, text, small, large| c.route_with(text, small, large).map(|r| (r.to, r.large));
+        use Language::*;
+        // Chinese and English never wait for the large model.
+        assert_eq!(route(&c, "Where is this shop?", true, true), Ok((Chinese, false)));
+        assert_eq!(route(&c, "这家店在哪里？", true, true), Ok((English, false)));
+        assert_eq!(route(&c, "この店はどこですか", true, true), Ok((Chinese, true)));
+        assert_eq!(route(&c, "ร้านนี้อยู่ที่ไหน", true, true), Ok((Chinese, true)));
+        assert_eq!(route(&c, "Where is this shop?", false, true), Ok((Chinese, true)));
+        assert_eq!(route(&c, "Where is this shop?", false, false), Ok((Chinese, false)));
+        let error = route(&c, "이 가게는 어디에 있나요?", true, false).unwrap_err();
+        assert!(error.contains("Korean") && error.ends_with("setup ko"), "{error}");
+        c.read("languages = ja fr\ninto = en").unwrap();
+        assert_eq!(route(&c, "この店はどこですか", true, true), Ok((English, true)));
+        assert_eq!(route(&c, "Où est ce magasin ?", true, true), Ok((English, true)));
+        assert_eq!(route(&c, "Where is this shop?", true, true), Ok((Chinese, false)));
+    }
+
+    #[test]
     fn reads_settings_and_names_mistakes() {
         let mut c = Config::standard().unwrap();
         c.read("# mine\n\ntheme = light\naccent=#a9b665\n background = #282828f0\nkeep-minutes = 0.5\nfont-size=17\nother = a --b=c\nlisten-to = speakers")
@@ -165,6 +239,8 @@ mod tests {
             "font-size = 900",
             "speed = 3",
             "keep-minutes = NaN",
+            "languages = ja klingon",
+            "into = ar",
         ] {
             let error = c.read(&format!("\n{wrong}")).unwrap_err().to_string();
             assert!(error.contains("line 2") && error.contains(wrong), "{error}");

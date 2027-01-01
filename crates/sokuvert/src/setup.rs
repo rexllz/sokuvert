@@ -1,7 +1,8 @@
 //! Downloads the models. This is the only part that uses the network, and it leaves that to `curl`.
 
-use crate::{Res, config::Config};
+use crate::{Res, config::Config, config::choice};
 use sha2::{Digest, Sha256};
+use sokuvert_engine::Language;
 use sokuvert_speech::FILES;
 use std::io::{IsTerminal, Read, Write};
 use std::{fs, path::Path, process::Command};
@@ -10,6 +11,11 @@ const BASE: &str = "https://huggingface.co/rikai-translate/Rikai-Chinese-English
 const MODEL: &str = "Rikai-Chinese-English-Translation-0.5B-Q4_K_M.gguf";
 const SIZE: u64 = 320_719_104;
 const SHA256: &str = "c7a0117975557e63dfd19fbe8a642f510709cc7a2576daa75d91c5d8a9c632c4";
+
+/// The model for many languages.
+const LARGE: &str = "https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/resolve/02969629feae5b30a9c084179517a5de188f8862/Hy-MT3-1.8B-Q4_K_M.gguf";
+const LARGE_SIZE: u64 = 1_348_432_160;
+const LARGE_SHA256: &str = "bae6e591103654ff43ef0de7d1492f6e6df1f955505f6bb2cc52e86fc399a942";
 
 /// The speech model comes as one archive from the project that converted it.
 const SPEECH: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03.tar.bz2";
@@ -95,6 +101,71 @@ pub fn run_captions(config: &Config) -> Res<()> {
     fs::rename(&unpacked, model)?;
     fs::remove_file(&archive)?;
     println!("Done. Play something and run: sokuvert captions");
+    Ok(())
+}
+
+/// The language of the desktop, if it is one to translate into.
+fn usual() -> Language {
+    ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .iter()
+        .filter_map(|name| std::env::var(name).ok())
+        .find(|value| !value.is_empty())
+        .and_then(|value| Language::from_code(value.get(..2)?))
+        .filter(|l| l.can_be_shown())
+        .unwrap_or(Language::Chinese)
+}
+
+/// Adds the model for other languages, and writes down which ones the reader meets and what to translate them into.
+pub fn run_languages(codes: &[&str], into: Option<&str>) -> Res<()> {
+    let find = |code: &str| Language::from_code(code).ok_or(format!("unknown language: {code}. See: sokuvert help"));
+    let languages = codes.iter().map(|c| find(c)).collect::<Result<Vec<_>, _>>()?;
+    let file = choice()?;
+    let mut target = into.map(find).transpose()?;
+    if target.is_none() && file.exists() {
+        target = Some(Config::load()?.into);
+    }
+    if target.is_none() && std::io::stdin().is_terminal() {
+        print!("Which language do you want to read? [{}] ", usual().code());
+        std::io::stdout().flush()?;
+        let mut answer = String::new();
+        std::io::stdin().read_line(&mut answer)?;
+        target = Some(answer.trim()).filter(|a| !a.is_empty()).map(find).transpose()?;
+    }
+    let target = target.unwrap_or_else(usual);
+    if !target.can_be_shown() {
+        return Err(format!(
+            "the panel cannot show {} yet, so it cannot be translated into",
+            target.name()
+        )
+        .into());
+    }
+    let config = Config::load()?;
+    let languages = if codes.is_empty() { config.languages } else { languages };
+    let model = &config.large_model;
+    fs::create_dir_all(model.parent().ok_or("the path of the model has no folder")?)?;
+    if model.exists() {
+        println!("The model for other languages is already there: {}", model.display());
+    } else {
+        println!("Downloading the model Hy-MT3 1.8B by Tencent, 1.3 GiB, which has the Apache License 2.0.");
+        let part = model.with_extension("part");
+        fetch(LARGE, &part, LARGE_SIZE, LARGE_SHA256)?;
+        fs::rename(&part, model)?;
+    }
+    let codes: Vec<_> = languages.iter().map(|l| l.code()).collect();
+    fs::write(
+        &file,
+        format!(
+            "# Written by `sokuvert setup`.\nlanguages = {}\ninto = {}\n",
+            codes.join(" "),
+            target.code()
+        ),
+    )?;
+    let names: Vec<_> = languages.iter().map(|l| l.name()).collect();
+    println!(
+        "Done. Languages: {}. They are translated into {}.",
+        names.join(", "),
+        target.name()
+    );
     Ok(())
 }
 

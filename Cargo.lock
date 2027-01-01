@@ -463,6 +463,7 @@ dependencies = [
  "memmap2",
  "unicode-normalization",
  "unicode-properties",
+ "whichlang",
 ]
 
 [[package]]
@@ -670,6 +671,12 @@ checksum = "d8eab23fefc9e41f8e841df4a9c707e8a8c4ed26e944ef69297184de2785e3be"
 dependencies = [
  "pkg-config",
 ]
+
+[[package]]
+name = "whichlang"
+version = "0.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0b9aa3ad29c3d08283ac6b769e3ec15ad1ddb88af7d2e9bc402c574973b937e7"
 
 [[package]]
 name = "windows-link"

@@ -18,7 +18,7 @@ use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fd::AsFd;
 use rustix::fs::{MemfdFlags, ftruncate, memfd_create};
 use rustix::pipe::{PipeFlags, pipe_with};
-use sokuvert_engine::Language;
+use sokuvert_engine::{Language, Source};
 use std::collections::HashMap;
 use std::io::Read;
 use std::os::unix::net::UnixListener;
@@ -213,6 +213,14 @@ fn ask_theme(dark: &Arc<AtomicBool>) {
     });
 }
 
+/// Whether the language needs few but wide characters.
+fn is_dense(language: Source) -> bool {
+    matches!(
+        language,
+        Source::Known(Language::Chinese | Language::Japanese | Language::Korean)
+    )
+}
+
 impl App {
     fn new(config: Config, globals: &GlobalList, queue: &EventQueue<App>) -> Res<Self> {
         let qh = queue.handle();
@@ -223,7 +231,7 @@ impl App {
         let inputs: Option<ZwpTextInputManagerV3> = globals.bind(&qh, 1..=1, ()).ok();
         let dark = Arc::new(AtomicBool::new(true));
         ask_theme(&dark);
-        let worker = Worker::start(config.model.clone(), config.threads)?;
+        let worker = Worker::start(&config)?;
         Ok(Self {
             compositor: globals.bind(&qh, 4..=6, ()).map_err(|_| missing("wl_compositor"))?,
             subcompositor: globals.bind(&qh, 1..=1, ()).map_err(|_| missing("wl_subcompositor"))?,
@@ -278,7 +286,7 @@ impl App {
         self.interrupt_captions();
         let selected = (!typing).then(|| self.read(self.primary.clone()));
         if let (Some(Ok(text)), Some(other)) = (&selected, &self.config.other)
-            && Language::is_other(text)
+            && self.config.route(text).is_err()
             && let Ok(mut command) = Command::new("sh").args(["-c", other]).stdin(Stdio::null()).spawn()
         {
             std::thread::spawn(move || command.wait());
@@ -338,7 +346,10 @@ impl App {
             None => {}
             Some(Ok(text)) if !text.trim().is_empty() => {
                 view.source = text.trim().replace("\r\n", "\n");
-                view.asked = self.worker.ask(view.source.clone());
+                match self.config.route(&view.source) {
+                    Ok(route) => view.asked = self.worker.ask(view.source.clone(), route),
+                    Err(e) => view.note = Some(e),
+                }
             }
             Some(Ok(_)) => view.note = Some("Select some text first.".into()),
             Some(Err(e)) => view.note = Some(format!("The selected text could not be read: {e}")),
@@ -352,7 +363,7 @@ impl App {
         if (&new.model, new.threads) != (&self.config.model, self.config.threads) {
             self.interrupt_captions();
             self.worker.cancel();
-            self.worker = Worker::start(new.model.clone(), new.threads)?;
+            self.worker = Worker::start(&new)?;
         }
         self.config = new;
         Ok(())
@@ -443,13 +454,15 @@ impl App {
             if let Some(c) = &mut self.captions {
                 c.interrupt();
             }
-            if text.is_empty() {
+            let route = (!text.is_empty()).then(|| self.config.route(text));
+            if let Some(Ok(route)) = route {
+                v.asked = self.worker.ask(text.into(), route);
+            } else {
                 self.worker.cancel();
                 v.asked = 0;
                 v.answer = Answer::default();
                 v.shown.clear();
-            } else {
-                v.asked = self.worker.ask(text.into());
+                v.note = route.and_then(Result::err);
             }
         }
     }
@@ -593,16 +606,18 @@ impl App {
         };
         let scale = v.scale;
         let most = if v.typing { FIELD_WIDTH } else { TEXT_WIDTH }.min(screen_width - 2.0 * (EDGE + PADDING));
-        let to_chinese = Language::to_read(&v.source) == Language::Chinese;
+        let source = Language::of(&v.source, &self.config.languages);
+        let to = match v.note {
+            None => Language::target(source, self.config.into),
+            Some(_) => Language::English,
+        };
         let (text, color) = match (&v.note, v.shown.is_empty()) {
             (Some(note), _) => (note.as_str(), colors.muted),
             (None, true) if v.typing => ("", colors.text),
             (None, true) => ("…", colors.muted),
             (None, false) => (v.shown.as_str(), colors.text),
         };
-        let layout = self
-            .fonts
-            .arrange(text, size * scale, most * scale, to_chinese && v.note.is_none());
+        let layout = self.fonts.arrange(text, size * scale, most * scale, to);
         let hint = match (v.until, v.typing) {
             (Some(_), _) => "Copied",
             (None, _) if v.copy_when_done => "Copies when it is done",
@@ -612,7 +627,7 @@ impl App {
         };
         let hints = self
             .fonts
-            .arrange(hint, (size * 0.76).round() * scale, most * scale, false);
+            .arrange(hint, (size * 0.76).round() * scale, most * scale, Language::English);
         let hints_height = if hint.is_empty() {
             0.0
         } else {
@@ -623,9 +638,15 @@ impl App {
         let (shown_field, caret) = v.field.shown();
         let mut field_height = 0.0;
         if v.typing {
-            v.field_layout = self
-                .fonts
-                .arrange(&shown_field, size * scale, most * scale, !to_chinese);
+            v.field_layout = self.fonts.arrange(
+                &shown_field,
+                size * scale,
+                most * scale,
+                match source {
+                    Source::Known(l) => l,
+                    Source::Other => Language::English,
+                },
+            );
             field_height = v.field_layout.height() / scale;
         }
         let gap = if v.typing && !text.is_empty() { PADDING } else { 0.0 };
@@ -649,14 +670,19 @@ impl App {
             let (x, y) = v.pointer.unwrap_or((screen_width / 2.0, screen_height / 3.0));
             let (edge, below) = *v.anchor.get_or_insert_with(|| {
                 // A Chinese translation is about half as wide as the English text, and the other way around.
-                let source = self
+                let ratio = match (is_dense(source), is_dense(Source::Known(to))) {
+                    (false, true) => 0.6,
+                    (true, false) => 1.8,
+                    _ => 1.0,
+                };
+                let length = self
                     .fonts
-                    .arrange(&v.source, size, f32::MAX, false)
+                    .arrange(&v.source, size, f32::MAX, Language::English)
                     .lines
                     .iter()
                     .map(|l| l.width)
                     .sum::<f32>();
-                let lines = (source * if to_chinese { 0.6 } else { 1.8 } / most).ceil();
+                let lines = (length * ratio / most).ceil();
                 let expected = (lines * layout.line_height / scale + fixed).min(screen_height * TALLEST);
                 let below = y + AWAY + expected + EDGE <= screen_height || y < screen_height / 2.0;
                 (if below { y + AWAY } else { y - AWAY }, below)
@@ -688,9 +714,14 @@ impl App {
         if v.typing {
             let lines = 0..v.field_layout.lines.len();
             if shown_field.is_empty() {
+                let empty = if self.config.large_model.exists() {
+                    "Type in any language"
+                } else {
+                    "Type Chinese or English"
+                };
                 let empty = self
                     .fonts
-                    .arrange("Type Chinese or English", v.field_layout.size, most * scale, false);
+                    .arrange(empty, v.field_layout.size, most * scale, Language::English);
                 self.fonts
                     .draw(&mut canvas, &empty, 0..1, x, y, colors.muted.with_opacity(0.7));
             }

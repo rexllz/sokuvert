@@ -13,7 +13,7 @@ fn main() -> Res<()> {
     let start = Instant::now();
     let mut t = Translator::load(Path::new(model), threads)?;
     let loaded = start.elapsed();
-    t.warm_up();
+    t.warm_up(&[Language::Chinese, Language::English])?;
     println!(
         "load {loaded:.0?}, ready after {:.0?}, {} threads",
         start.elapsed(),
@@ -21,7 +21,8 @@ fn main() -> Res<()> {
     );
     for text in std::fs::read_to_string(file)?.split("\n===\n") {
         let mut out = String::new();
-        let r = t.translate(text, Language::to_read(text), |part| {
+        let to = Language::target(Language::of(text, &[]), Language::Chinese);
+        let r = t.translate(text, to, |part| {
             out += part;
             ControlFlow::Continue(())
         })?;
