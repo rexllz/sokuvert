@@ -1,0 +1,17 @@
+/target/
+
+# Local configuration, diagnostics and private keys
+.env
+.env.*
+*.log
+*.pem
+*.key
+/.agents/
+/.claude/
+/.codex/
+/.grok/
+/.opencode/
+
+# Local clipboard and compositor captures
+/captures/
+wayland-debug*
