@@ -58,6 +58,19 @@ pub fn swiglu(level: Level, gate: &mut [f32], up: &[f32]) {
     );
 }
 
+/// The sum of all products. Sixteen sums side by side, so that it is the same on every processor.
+pub fn product(level: Level, x: &[f32], y: &[f32]) -> f32 {
+    at_level!(level, {
+        let mut sums = [0f32; 16];
+        for (x, y) in x.chunks_exact(16).zip(y.chunks_exact(16)) {
+            for ((sum, x), y) in sums.iter_mut().zip(x).zip(y) {
+                *sum += x * y;
+            }
+        }
+        sums.iter().sum()
+    })
+}
+
 pub fn softmax(level: Level, x: &mut [f32]) {
     at_level!(level, {
         let top = x.iter().fold(f32::MIN, |top, &x| if x > top { x } else { top });

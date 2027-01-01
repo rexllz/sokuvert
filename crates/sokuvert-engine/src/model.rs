@@ -2,16 +2,19 @@
 
 use crate::cpu::Level;
 use crate::gguf::{Format, Gguf, Tensor};
-use crate::matrix::{Buffer, Inputs, Matrix, Plan, ROWS, Store, read_six};
+use crate::matrix::{Buffer, Inputs, Kind, Matrix, Plan, Store, read_six};
 use crate::team::Team;
 use crate::{Res, math};
 use memmap2::Mmap;
 use std::ops::Range;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::{Arc, Mutex, PoisonError};
 
 /// Most words that go through the network at once.
 pub const BATCH: usize = 128;
+/// So many of the best words by their rough scores get exact ones. On real texts the best word was always among the first
+/// few.
+const CLOSER: usize = 64;
 /// Room for remembered words grows by this many.
 const CHUNK: usize = 128;
 
@@ -62,6 +65,8 @@ pub struct Model {
     /// Where the meaning of each word lies in the file. The same numbers, woven, also choose the next word.
     words: Range<usize>,
     choose: Matrix,
+    /// `choose` holds only rough copies of the words, and their exact numbers stay in the file.
+    rough: bool,
     shape: Shape,
     layers: Vec<Layer>,
     last_norm: Vec<f32>,
@@ -134,7 +139,6 @@ impl Model {
             all.push(t);
             plan.add(t)
         };
-        let choose = matrix("token_embd.weight".into(), s.width, s.vocabulary)?;
         let (wide, narrow) = (s.heads * s.head, s.shared * s.head);
         let mut layers = Vec::new();
         for n in 0..int("block_count")? {
@@ -153,34 +157,43 @@ impl Model {
                 down: matrix(name("ffn_down"), s.inner, s.width)?,
             });
         }
-        let even = |a: &Matrix, b: &Matrix| a.is_fine() == b.is_fine();
+        let words = g.tensor("token_embd.weight", s.width, s.vocabulary)?;
+        if g.tensors.contains_key("output.weight") || words.format != Format::Q6K {
+            return Err("the model has an unsupported last layer".into());
+        }
+        // With small weights, reading all words would take half of the time.
+        let rough = layers.iter().any(|l| l.query.kind() == Kind::Groups);
+        let choose = if rough { plan.add_rough(words) } else { plan.add(words)? };
+        let even = |a: &Matrix, b: &Matrix| a.kind() == b.kind();
         if !layers
             .iter()
             .all(|l| even(&l.query, &l.key) && even(&l.query, &l.value) && even(&l.gate, &l.up))
         {
             return Err("matrices that share their inputs have different formats".into());
         }
-        if g.tensors.contains_key("output.weight") || all[0].format != Format::Q6K {
-            return Err("the model has an unsupported last layer".into());
-        }
-        let start = all[0].data.as_ptr().addr() - file.as_ptr().addr();
-        let words = start..start + all[0].data.len();
+        let start = words.data.as_ptr().addr() - file.as_ptr().addr();
+        let place = start..start + words.data.len();
         let store = plan.store()?;
         let mut team = Team::new(threads)?;
-        let matrices = std::iter::once(&choose).chain(
-            layers
-                .iter()
-                .flat_map(|l| [&l.query, &l.key, &l.value, &l.output, &l.gate, &l.up, &l.down]),
-        );
+        let matrices = layers
+            .iter()
+            .flat_map(|l| [&l.query, &l.key, &l.value, &l.output, &l.gate, &l.up, &l.down]);
         let jobs: Vec<_> = matrices
             .zip(all)
+            .chain([(&choose, words)])
             .flat_map(|(m, t)| (0..m.panels()).map(move |p| (m, t, p)))
             .collect();
         team.run(&|member| {
             member.share(jobs.len(), 16, |range| {
                 for &(m, t, panel) in &jobs[range] {
                     // SAFETY: every job names another panel, and nobody reads the store yet.
-                    unsafe { store.weave(m, panel, t) };
+                    unsafe {
+                        if rough && std::ptr::eq(m, &choose) {
+                            store.weave_rough(level, m, panel, t);
+                        } else {
+                            store.weave(m, panel, t);
+                        }
+                    }
                 }
             });
         });
@@ -191,15 +204,16 @@ impl Model {
             value: Buffer::new(BATCH * narrow),
             gate: Buffer::new(BATCH * s.inner),
             up: Buffer::new(BATCH * s.inner),
-            small: Inputs::new(BATCH, s.width),
-            heads: Inputs::new(BATCH, wide),
-            large: Inputs::new(BATCH, s.inner),
+            small: Inputs::new(level, BATCH, s.width, rough),
+            heads: Inputs::new(level, BATCH, wide, rough),
+            large: Inputs::new(level, BATCH, s.inner, rough),
         };
         let last_norm = g.floats("output_norm.weight", s.width)?;
         Ok(Self {
             file,
-            words,
+            words: place,
             choose,
+            rough,
             shape,
             layers,
             last_norm,
@@ -253,6 +267,9 @@ impl Model {
         let row_bytes = meanings.len() / s.vocabulary;
         let (level, store, turns, c) = (self.level, &self.store, &self.turns, &self.scratch);
         let best: Vec<AtomicU64> = (0..want).map(|_| AtomicU64::new(0)).collect();
+        // For a closer look: the last state of each word that is asked for, and the candidates.
+        let states = Buffer::<f32>::new(if self.rough { want * s.width } else { 0 });
+        let candidates: Vec<Mutex<Vec<u64>>> = (0..want).map(|_| Mutex::default()).collect();
         let scale = 1.0 / (s.head as f32).sqrt();
 
         let place_in_text = |x: &mut [f32], norm: &[f32], turn: &[f32], out: &mut [f32]| {
@@ -270,9 +287,23 @@ impl Model {
         self.team.run(&|m| unsafe {
             let mut line = vec![0f32; s.width.max(s.head)];
             let mut fit = vec![0f32; longest];
-            let multiply = |w: &Matrix, panel: usize, x: &Inputs, out: &Buffer<f32>, stride: usize| {
-                store.multiply(level, w, panel, x, count, |i, r| {
-                    out.part(i * stride + panel * ROWS, ROWS).copy_from_slice(r);
+            // Multiplies several matrices with the same inputs. `range` counts their panels one after another.
+            let multiply = |range: Range<usize>, all: &[(&Matrix, &Buffer<f32>, usize)], x: &Inputs| {
+                let mut first = 0;
+                for &(w, out, stride) in all {
+                    let (from, to) = (range.start.max(first), range.end.min(first + w.panels()));
+                    if from < to {
+                        store.multiply(level, w, from - first..to - first, x, count, |p, i, r| {
+                            out.part(i * stride + p * r.len(), r.len()).copy_from_slice(r);
+                        });
+                    }
+                    first += w.panels();
+                }
+            };
+            // Multiplies the last matrix of a half layer and adds the result to the words.
+            let finish = |range: Range<usize>, w: &Matrix, x: &Inputs| {
+                store.multiply(level, w, range, x, count, |p, i, r| {
+                    math::add(level, c.x.part(i * s.width + p * r.len(), r.len()), r);
                 });
             };
             m.each(count, |i| {
@@ -285,20 +316,15 @@ impl Model {
                 m.each(count, |i| {
                     let x = c.x.view(i * s.width, s.width);
                     math::norm(level, x, &layer.attention_norm, s.epsilon, &mut line[..s.width]);
-                    c.small.set(level, i, &line[..s.width], layer.query.is_fine());
+                    c.small.set(level, i, &line[..s.width], layer.query.kind());
                 });
-                let (q, k) = (layer.query.panels(), layer.key.panels());
-                m.spread(q + k + layer.value.panels(), |range| {
-                    for p in range {
-                        if p < q {
-                            multiply(&layer.query, p, &c.small, &c.query, wide);
-                        } else if p < q + k {
-                            multiply(&layer.key, p - q, &c.small, &c.key, narrow);
-                        } else {
-                            multiply(&layer.value, p - q - k, &c.small, &c.value, narrow);
-                        }
-                    }
-                });
+                let three = [
+                    (&layer.query, &c.query, wide),
+                    (&layer.key, &c.key, narrow),
+                    (&layer.value, &c.value, narrow),
+                ];
+                let panels = three.iter().map(|(w, ..)| w.panels()).sum();
+                m.spread(panels, |range| multiply(range, &three, &c.small));
                 m.each(count, |i| {
                     let (part, position) = places[i];
                     let turn = &turns[position * s.head..][..s.head];
@@ -333,43 +359,22 @@ impl Model {
                     }
                 });
                 m.each(count, |i| {
-                    c.heads
-                        .set(level, i, c.query.view(i * wide, wide), layer.output.is_fine())
+                    c.heads.set(level, i, c.query.view(i * wide, wide), layer.output.kind())
                 });
-                m.spread(layer.output.panels(), |range| {
-                    for p in range {
-                        store.multiply(level, &layer.output, p, &c.heads, count, |i, r| {
-                            math::add(level, c.x.part(i * s.width + p * ROWS, ROWS), r);
-                        });
-                    }
-                });
+                m.spread(layer.output.panels(), |range| finish(range, &layer.output, &c.heads));
                 m.each(count, |i| {
                     let x = c.x.view(i * s.width, s.width);
                     math::norm(level, x, &layer.forward_norm, s.epsilon, &mut line[..s.width]);
-                    c.small.set(level, i, &line[..s.width], layer.gate.is_fine());
+                    c.small.set(level, i, &line[..s.width], layer.gate.kind());
                 });
-                let gates = layer.gate.panels();
-                m.spread(gates * 2, |range| {
-                    for p in range {
-                        if p < gates {
-                            multiply(&layer.gate, p, &c.small, &c.gate, s.inner);
-                        } else {
-                            multiply(&layer.up, p - gates, &c.small, &c.up, s.inner);
-                        }
-                    }
-                });
+                let two = [(&layer.gate, &c.gate, s.inner), (&layer.up, &c.up, s.inner)];
+                m.spread(2 * layer.gate.panels(), |range| multiply(range, &two, &c.small));
                 m.each(count, |i| {
                     let gate = c.gate.part(i * s.inner, s.inner);
                     math::swiglu(level, gate, c.up.view(i * s.inner, s.inner));
-                    c.large.set(level, i, gate, layer.down.is_fine());
+                    c.large.set(level, i, gate, layer.down.kind());
                 });
-                m.spread(layer.down.panels(), |range| {
-                    for p in range {
-                        store.multiply(level, &layer.down, p, &c.large, count, |i, r| {
-                            math::add(level, c.x.part(i * s.width + p * ROWS, ROWS), r);
-                        });
-                    }
-                });
+                m.spread(layer.down.panels(), |range| finish(range, &layer.down, &c.large));
             }
             if want == 0 {
                 return;
@@ -377,20 +382,55 @@ impl Model {
             m.each(want, |i| {
                 let x = c.x.view(asked[i] * s.width, s.width);
                 math::norm(level, x, &self.last_norm, s.epsilon, &mut line[..s.width]);
-                c.small.set(level, i, &line[..s.width], self.choose.is_fine());
+                c.small.set(level, i, &line[..s.width], self.choose.kind());
+                if self.rough {
+                    states.part(i * s.width, s.width).copy_from_slice(&line[..s.width]);
+                }
             });
-            m.spread(self.choose.panels(), |range| {
-                let mut top = [0u64; BATCH];
-                for p in range {
-                    store.multiply(level, &self.choose, p, &c.small, want, |i, r| {
-                        for (row, &score) in r.iter().enumerate().take(s.vocabulary - p * ROWS) {
-                            top[i] = top[i].max(rank(score, (p * ROWS + row) as u32));
+            if !self.rough {
+                m.spread(self.choose.panels(), |range| {
+                    let mut top = [0u64; BATCH];
+                    store.multiply(level, &self.choose, range, &c.small, want, |p, i, r| {
+                        let first = p * r.len();
+                        for (row, &score) in r.iter().enumerate().take(s.vocabulary - first) {
+                            top[i] = top[i].max(rank(score, (first + row) as u32));
                         }
                     });
+                    best.iter()
+                        .zip(top)
+                        .for_each(|(best, top)| _ = best.fetch_max(top, Relaxed));
+                });
+                return;
+            }
+            let mut tops: Vec<Top> = (0..want).map(|_| Top::default()).collect();
+            m.spread(self.choose.panels(), |range| {
+                store.multiply(level, &self.choose, range, &c.small, want, |p, i, r| {
+                    let first = p * r.len();
+                    tops[i].add(&r[..r.len().min(s.vocabulary - first)], first);
+                });
+            });
+            for (all, top) in candidates.iter().zip(tops) {
+                all.lock().unwrap_or_else(PoisonError::into_inner).extend(top.0);
+            }
+            m.meet();
+            // The best of all threads together, so that the result does not depend on who did what.
+            m.each(want, |i| {
+                cut(&mut candidates[i].lock().unwrap_or_else(PoisonError::into_inner))
+            });
+            m.share(want * CLOSER, 8, |range| {
+                for n in range {
+                    let (i, n) = (n / CLOSER, n % CLOSER);
+                    let list = candidates[i].lock().unwrap_or_else(PoisonError::into_inner);
+                    let Some(&candidate) = list.get(n) else { continue };
+                    drop(list);
+                    let word = !(candidate as u32);
+                    read_six(
+                        &meanings[word as usize * row_bytes..][..row_bytes],
+                        &mut line[..s.width],
+                    );
+                    let score = math::product(level, states.view(i * s.width, s.width), &line[..s.width]);
+                    best[i].fetch_max(rank(score, word), Relaxed);
                 }
-                best.iter()
-                    .zip(top)
-                    .for_each(|(best, top)| _ = best.fetch_max(top, Relaxed));
             });
         });
         let mut best = best.iter().map(|b| !(b.load(Relaxed) as u32));
@@ -400,6 +440,34 @@ impl Model {
             answers.push(best.by_ref().take(part.want).collect());
         }
         answers
+    }
+}
+
+/// The best words that one thread has seen, by their rough scores.
+#[derive(Default)]
+struct Top(Vec<u64>, f32);
+
+impl Top {
+    /// Looks at the scores of some words. The first of them is `first`.
+    fn add(&mut self, scores: &[f32], first: usize) {
+        for (n, &score) in scores.iter().enumerate() {
+            if self.0.len() < CLOSER || score >= self.1 {
+                self.0.push(rank(score, (first + n) as u32));
+                if self.0.len() == 2 * CLOSER {
+                    cut(&mut self.0);
+                    let last = self.0.iter().min().map_or(0, |r| (r >> 32) as u32);
+                    self.1 = f32::from_bits(if last >> 31 == 0 { !last } else { last & !(1 << 31) });
+                }
+            }
+        }
+    }
+}
+
+/// Keeps only the best.
+fn cut(ranks: &mut Vec<u64>) {
+    if ranks.len() > CLOSER {
+        ranks.select_nth_unstable_by(CLOSER - 1, |a, b| b.cmp(a));
+        ranks.truncate(CLOSER);
     }
 }
 
@@ -413,6 +481,22 @@ fn rank(score: f32, word: u32) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_best_words_are_kept_whatever_their_order() {
+        let mut noise = crate::matrix::tests::Noise(9);
+        let scores: Vec<f32> = (0..5000).map(|_| noise.float() * 9.0 - 5.0).collect();
+        let mut all: Vec<u64> = scores.iter().enumerate().map(|(n, &s)| rank(s, n as u32)).collect();
+        let mut top = Top::default();
+        scores
+            .chunks(32)
+            .enumerate()
+            .for_each(|(n, part)| top.add(part, n * 32));
+        cut(&mut top.0);
+        top.0.sort_unstable();
+        all.sort_unstable();
+        assert_eq!(top.0, all[all.len() - CLOSER..]);
+    }
 
     #[test]
     fn ranks_follow_the_scores() {

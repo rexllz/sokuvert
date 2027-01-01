@@ -65,7 +65,8 @@ impl Member<'_> {
         self.share(count, 1, |r| r.for_each(&mut work));
     }
 
-    fn meet(&self) {
+    /// Waits until every thread is here.
+    pub fn meet(&self) {
         let s = self.shared;
         let round = self.round.get();
         self.round.set(round.wrapping_add(1));
