@@ -24,8 +24,15 @@ Read text in another language without leaving the program you are in.
 2. **Press** your shortcut, or click the icon next to the text. The translation appears next to the pointer.
 3. **Click** it to copy, or click anywhere else to close it.
 
-It translates [many languages](#languages) with one model of 573 MiB, which runs on your processor, offline. Nothing you
-select or type leaves the computer.
+| | |
+| --- | --- |
+| **Fast** | A sentence takes 0.11 seconds and a page 0.93, [without a graphics card](#how-fast-it-is). |
+| **Offline** | Nothing you select, type or hear leaves the computer. There is no account, and [no network code](SECURITY.md) in the program. |
+| **Accurate** | Tencent's Hy-MT3, trained for translating, with 1.8 billion parameters. [What to expect](#what-to-expect) |
+| **Many languages** | Reads more than 60 [languages](#languages), noticed by itself, and translates into 14 of them, with one model of 573 MiB. |
+| **Ready to use** | One command gets the model and takes the language of your desktop as yours. |
+| **Your keys** | You choose the [shortcuts](#use-it), and it says if one is taken. Or click an icon next to the text. |
+| **Subtitles** | Shows what the computer plays in your language, [while people speak](#subtitles). |
 
 <p align="center">
   <picture>
@@ -41,7 +48,7 @@ You need:
 
 - A Wayland desktop, see [which ones are tested](#desktops).
 - An x86-64 processor with AVX2 or newer. Others work, but slowly.
-- 800 MB of free memory while it translates, or 1.1 GB with subtitles, and 610 MB on disk, or 1 GB with subtitles.
+- 800 MB of free memory while it translates, or 1.3 GB with subtitles, and 610 MB on disk, or 1 GB with subtitles.
 - `libxkbcommon`, `fontconfig`, `curl` and a font for the languages you read, such as Noto Sans, or Noto Sans CJK for
   Chinese, Japanese and Korean.
 
@@ -124,8 +131,13 @@ sokuvert language en es    # everything into English, English into Spanish
 
 For a single text, `sokuvert print --to fr "some text"` translates into another one.
 
-You can read Chinese, Dutch, English, French, German, Italian, Japanese, Korean, Portuguese, Russian, Spanish, Swedish,
-Turkish and Vietnamese. Texts can also be in Arabic, Hindi and many other languages.
+It translates into Chinese, Dutch, English, French, German, Italian, Japanese, Korean, Portuguese, Russian, Spanish,
+Swedish, Turkish and Vietnamese, directly between any two of them.
+
+The original can be in more than 60 languages. This is measured: four sentences each in 98 languages from the public
+[FLORES-200](https://github.com/facebookresearch/flores) test were translated into English and compared with human
+translations, and 67 came close enough (chrF of 45 or more, where unrelated sentences get 18). Finnish, Basque, Somali and
+others are often wrong.
 
 ### Subtitles
 
@@ -162,10 +174,12 @@ appears in the upper middle of the screen unless the mouse is moving, and the ic
 The model is small for what it does. Everyday text, documentation and messages come out well. It can still be wrong. It
 guesses at names and at special terms from games or trades, and sometimes translates idioms word by word. Check anything that matters.
 
-Two things are hard to tell apart:
+Some things are hard to tell apart:
 
-- A few words in French or German look like English. Name the languages you meet often in the
-  [settings](docs/guide.md#settings), and four words are enough.
+- Up to three words in Latin letters. If your language is German, for example, a few German words can be taken for English,
+  and come back unchanged. If it is English, that can happen to single English words.
+- Polish, Indonesian and other languages that it knows less well, if your language is English. Some sentences are taken for
+  English and come out in Chinese. `sokuvert print --to en "the text"` always gives you English.
 - Japanese without any kana can look like Chinese.
 
 Subtitles follow clear speech well, also with music behind it. They get names wrong, and can miss words when several
@@ -196,7 +210,7 @@ takes about 0.05 s of that, and translating a sentence about 0.1 s.
 
 The background program needs about 470 MB of memory, and up to 800 MB during a long text. It ends after 15 minutes without
 use, or only frees the model if the icon is on. While subtitles are on, it keeps about two processor cores busy while somebody
-speaks, and needs up to 1.1 GB.
+speaks, and needs about 1 GB of memory, 1.3 GB at most.
 
 ## Help and contributing
 

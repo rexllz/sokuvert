@@ -27,7 +27,7 @@ a:hover { text-decoration: underline }
 .brand { display: flex; align-items: center; gap: 12px; font-size: 22px; font-weight: 700 }
 h1, h2, h3, p, pre, figure, dl, dd { margin: 0 }
 h1, h2 { line-height: 1.2; letter-spacing: -.02em; text-wrap: balance }
-:lang(zh) :is(h1, h2) { letter-spacing: 0; line-height: 1.35 }
+:lang(zh) :is(h1, h2) { letter-spacing: 0; line-height: 1.35; word-break: keep-all }
 h1 { font-size: clamp(36px, 6.4vw, 62px) }
 h2 { font-size: clamp(25px, 3.4vw, 34px) }
 h3 { font-size: 19px }
@@ -78,4 +78,40 @@ footer span { margin-right: auto }
   .pair b { margin: 0 0 14px 22px }
   pre { font-size: 14px; padding: 16px }
   footer span { flex-basis: 100% }
+}
+
+/* The six reasons under the title, and what each of them means further down. */
+.facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; margin: 0 0 52px; background: var(--line); border: 1px solid var(--line); border-radius: 14px; overflow: hidden }
+.facts a { display: flex; flex-direction: column; padding: 22px 24px 24px; color: inherit; background: #fbf9f4; text-decoration: none }
+.facts a:hover { background: var(--mark) }
+.facts b { color: var(--blue); font-size: 15px }
+.facts strong { margin: 4px 0 6px; font-size: 32px; line-height: 1.2; letter-spacing: -.01em }
+.facts span { color: var(--soft); font-size: 15px; line-height: 1.5 }
+.cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px 32px; margin-top: 32px }
+.cards.four { grid-template-columns: repeat(2, 1fr) }
+.cards h3 { padding-top: 12px; border-top: 3px solid var(--ink) }
+.cards p { margin-top: 6px; color: var(--soft); font-size: 16px }
+.out { display: grid; gap: 14px; margin-top: 30px }
+.out div { display: grid; grid-template-columns: 5.5em 1fr 1fr; gap: 6px 22px; align-items: start; padding-bottom: 14px; border-bottom: 1px solid var(--line) }
+.out i { color: var(--soft); font-style: normal; font-size: 15px; padding-top: 3px }
+.out span { background: var(--mark); padding: 3px 9px; justify-self: start }
+.out b { font-weight: 400 }
+.wall { display: flex; flex-wrap: wrap; gap: 10px; margin: 28px 0 0; padding: 0; max-width: none; list-style: none }
+.wall li { margin: 0; padding: 7px 12px 8px; background: var(--mark); border-radius: 4px }
+.wall small { display: block; color: var(--soft); font-size: 13px; line-height: 1.3 }
+.result { display: inline-block; margin-top: 18px; padding: 9px 16px; color: #e8e8ea; background: var(--panel); border-radius: 9px }
+pre .dim { color: #9d9a92 }
+pre .hot { color: #a9c7f7 }
+section > .two:first-of-type { margin-top: 34px }
+
+@media (max-width: 700px) {
+  .facts, .cards, .cards.four { grid-template-columns: 1fr }
+  .facts { grid-template-columns: 1fr 1fr; margin-bottom: 36px }
+  .facts a { padding: 16px }
+  .facts strong { font-size: 24px }
+  .cards { gap: 22px }
+  .out div { grid-template-columns: 1fr }
+  .wall { gap: 7px }
+  .wall li { padding: 5px 9px 6px; font-size: 14px }
+  .wall small { font-size: 11px }
 }

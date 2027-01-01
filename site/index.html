@@ -29,6 +29,8 @@
   <a class="brand" href="index.html"><img src="logo.svg" alt="" width="40" height="40">sokuvert</a>
   <nav>
     <a href="#speed">Speed</a>
+    <a href="#languages">Languages</a>
+    <a href="#details">Details</a>
     <a href="#install">Install</a>
     <a href="zh.html" lang="zh-Hans" hreflang="zh-Hans">简体中文</a>
     <a href="https://github.com/rexllz/sokuvert">GitHub ↗</a>
@@ -37,8 +39,17 @@
 <main id="main">
   <div class="hero">
     <h1><mark>Select text.</mark><br>See the translation.</h1>
-    <p>A translator for Linux that answers next to your pointer, in the program you are already in. It runs on your own processor, offline.</p>
+    <p>An offline translator for Linux. Select text in any program, and the translation appears next to your pointer. No graphics card, no account, ready after one command.</p>
     <div class="actions"><a class="button" href="#install">Install</a><a href="https://github.com/rexllz/sokuvert/blob/main/docs/guide.md">Read the guide</a></div>
+  </div>
+
+  <div class="facts">
+    <a href="#speed"><b>Fast</b><strong>0.11 s</strong><span>for a whole sentence, on the processor alone</span></a>
+    <a href="#offline"><b>Offline</b><strong>0 uploads</strong><span>Text, sound and translations stay on your computer</span></a>
+    <a href="#quality"><b>Accurate</b><strong>Tencent Hy‑MT3</strong><span>A model of 2026 made only for translating, with 1.8 billion parameters</span></a>
+    <a href="#languages"><b>Many languages</b><strong>reads 60+</strong><span>noticed by itself, and translates into 14 of them</span></a>
+    <a href="#ready"><b>Ready to use</b><strong>1 command</strong><span>gets the model and knows your language</span></a>
+    <a href="#keys"><b>Your keys</b><strong>none taken</strong><span>You choose them, and it says if one is in use</span></a>
   </div>
 
   <figure class="demo">
@@ -46,41 +57,136 @@
     <figcaption>Real speed. These are the pictures the program drew, each at its measured time. Ryzen 9 9955HX, no graphics card used.</figcaption>
   </figure>
 
-  <section>
-    <h2>It notices the language by itself</h2>
-    <p>You choose your language once. Everything else becomes yours, and yours becomes English. Click the result to copy it, or anywhere else to close it.</p>
-    <div class="pair">
-      <span lang="ja">昨日は終電を逃して、タクシーで帰りました。</span><b>Yesterday, I missed the last train and went home by taxi.</b>
-      <span lang="ko">내일 친구와 영화를 보러 갈 거예요.</span><b>I'm going to go see a movie with a friend tomorrow.</b>
-      <span lang="es">¿Dónde puedo cargar el móvil?</span><b>Where can I charge my phone?</b>
-      <span lang="fr">Le musée est fermé le mardi.</span><b>The museum is closed on Tuesday.</b>
-    </div>
-  </section>
-
   <section id="speed">
-    <h2>Fast without a graphics card</h2>
-    <p>The engine is written in Rust for this one model. The first words of a short text appear 17 milliseconds after the shortcut. Complete translations take:</p>
+    <h2>Fast: there before your hand has left the keyboard</h2>
+    <p>The first words of a short text appear 17 milliseconds after the shortcut. Complete translations take:</p>
     <dl class="times">
       <div><dt>a word</dt><dd>16 ms</dd></div>
       <div><dt>a sentence, 13 words</dt><dd>0.11 s</dd></div>
       <div><dt>a paragraph, 71 words</dt><dd>0.67 s</dd></div>
       <div><dt>a page, 290 words</dt><dd>0.93 s</dd></div>
     </dl>
-    <p class="soft">Measured on a laptop with a Ryzen 9 9955HX. <a href="https://github.com/rexllz/sokuvert#how-fast-it-is">Older processors</a> need somewhat longer, and <code>sokuvert bench</code> measures yours.</p>
+    <div class="cards four">
+      <div><h3>An engine for one model</h3><p>Written in Rust from scratch, without a general framework. It has its own code for AVX-512, AVX-VNNI and AVX2 and picks the fastest by itself.</p></div>
+      <div><h3>Typing costs only the change</h3><p>Text that stayed the same is not read again. The last translation helps to guess the next words, and a wrong guess never changes the result.</p></div>
+      <div><h3>Long texts go eight at a time</h3><p>2,300 words take about 4 seconds, and the first ones still appear at once.</p></div>
+      <div><h3>Quick even from a standstill</h3><p>If the program is not running yet, the first words take 0.13 seconds. It does not have to start with your computer.</p></div>
+    </div>
+    <p class="soft">Measured on a laptop with a Ryzen 9 9955HX, English into Chinese. <a href="https://github.com/rexllz/sokuvert#how-fast-it-is">Older processors</a> need somewhat longer, and <code>sokuvert bench</code> measures yours.</p>
   </section>
 
-  <section>
+  <section id="offline">
+    <h2>Offline: what you select is nobody else's business</h2>
+    <p>Contracts, mail and private messages are safe to select. It works on a plane, without a connection and in closed networks.</p>
+    <div class="cards">
+      <div><h3>No network code inside</h3><p>Only <code>sokuvert setup</code> starts curl to download the models, and checks them with SHA-256.</p></div>
+      <div><h3>No account, no statistics</h3><p>Nothing to sign up for and no limit to hit. Texts are not written to the disk or to a log.</p></div>
+      <div><h3>It looks away when it should</h3><p>What a password manager marks as secret is not read. Subtitles hear what the computer plays, never the microphone.</p></div>
+    </div>
+  </section>
+
+  <section id="quality">
+    <h2>Accurate: documentation, mail and contracts read well</h2>
+    <p>The model is Hy-MT3, which Tencent trained for translating. This is what sokuvert really wrote, without any change:</p>
+    <div class="out">
+      <div><i>Mail</i><span lang="de">Könnten Sie mir bitte bis Freitag Bescheid geben, ob der Termin für Sie passt?</span><b>Could you please let me know by Friday whether the appointment works for you?</b></div>
+      <div><i>Contract</i><span lang="fr">Le locataire doit restituer les clés au plus tard le dernier jour du bail.</span><b>The tenant must return the keys no later than the last day of the lease.</b></div>
+      <div><i>Technical</i><span lang="zh">升级前请先备份数据库，迁移开始后无法撤销。</span><b>Before upgrading, please back up the database; the migration cannot be undone once it starts.</b></div>
+      <div><i>Program</i><span lang="ko">설정을 저장하지 않고 창을 닫으면 변경한 내용이 모두 사라집니다.</span><b>If you close the window without saving the settings, all the changed content will disappear.</b></div>
+      <div><i>News</i><span lang="es">El banco central mantuvo los tipos de interés, pero insinuó una bajada en primavera.</span><b>The central bank maintained interest rates, but hinted at a decrease in spring.</b></div>
+    </div>
+    <p class="soft">We also tried 210 directions with 840 public test sentences. None came out empty or cut off, and only two French ones came back almost unchanged. Names, slang, idioms and special terms from games or trades can still be wrong. Check anything that matters. This project is not affiliated with Tencent.</p>
+  </section>
+
+  <section id="languages">
+    <h2>Many languages: it reads more than 60, and you never say which</h2>
+    <p>You choose your language once. Everything else becomes yours, and yours becomes English or any other you like. These 19 all ask the same, and nobody told it the language. All came out like this or nearly so, except that the German one became “the next station”:</p>
+    <div class="result">Where is the nearest station?</div>
+    <ul class="wall">
+      <li lang="ja"><small>日本語</small>一番近い駅はどこですか。</li>
+      <li lang="ko"><small>한국어</small>가장 가까운 역이 어디예요?</li>
+      <li lang="fr"><small>Français</small>Où est la gare la plus proche ?</li>
+      <li lang="de"><small>Deutsch</small>Wo ist der nächste Bahnhof?</li>
+      <li lang="es"><small>Español</small>¿Dónde está la estación más cercana?</li>
+      <li lang="pt"><small>Português</small>Onde fica a estação mais próxima?</li>
+      <li lang="it"><small>Italiano</small>Dov'è la stazione più vicina?</li>
+      <li lang="nl"><small>Nederlands</small>Waar is het dichtstbijzijnde station?</li>
+      <li lang="ru"><small>Русский</small>Где находится ближайший вокзал?</li>
+      <li lang="uk"><small>Українська</small>Де найближчий вокзал?</li>
+      <li lang="pl"><small>Polski</small>Gdzie jest najbliższy dworzec?</li>
+      <li lang="sv"><small>Svenska</small>Var ligger närmaste tågstation?</li>
+      <li lang="tr"><small>Türkçe</small>En yakın tren istasyonu nerede?</li>
+      <li lang="el"><small>Ελληνικά</small>Πού είναι ο πλησιέστερος σταθμός;</li>
+      <li lang="ar" dir="rtl"><small>العربية</small>أين تقع أقرب محطة قطار؟</li>
+      <li lang="he" dir="rtl"><small>עברית</small>איפה תחנת הרכבת הקרובה ביותר?</li>
+      <li lang="hi"><small>हिन्दी</small>सबसे नज़दीकी रेलवे स्टेशन कहाँ है?</li>
+      <li lang="th"><small>ไทย</small>สถานีรถไฟที่ใกล้ที่สุดอยู่ที่ไหน</li>
+      <li lang="id"><small>Bahasa Indonesia</small>Di mana stasiun kereta terdekat?</li>
+    </ul>
+    <p>It writes Chinese, Dutch, English, French, German, Italian, Japanese, Korean, Portuguese, Russian, Spanish, Swedish, Turkish and Vietnamese. That makes 182 directions between any two of them, without another download.</p>
+    <p class="soft">“More than 60” is measured. We translated four sentences each in 98 languages from the public FLORES-200 test into English and compared them with human translations. 67 came close enough. Finnish, Basque, Somali and others are often wrong.</p>
+  </section>
+
+  <section id="ready">
+    <h2>Ready to use: one command prepares everything</h2>
+    <pre><code>$ sokuvert setup
+<span class="dim">Ready. Everything is translated into English, and English into Chinese.</span>
+$ sokuvert print "Où est la gare la plus proche ?"
+<span class="hot">Where is the nearest station?</span>
+$ sokuvert set icon on
+<span class="dim">icon = on</span></code></pre>
+    <p>The last one turns on the icon. From then on, select foreign text in any program and click the icon to see the translation. GNOME has no icon, so choose a shortcut there.</p>
+    <div class="cards">
+      <div><h3>No compiler, no root</h3><p>The download has 3.2 MB, and the program is a single file. Put it into a folder of your own and run it.</p></div>
+      <div><h3>No settings to write</h3><p>It takes the language of your desktop as yours, notices the language of a text and follows your dark or light theme.</p></div>
+      <div><h3>One model for all languages</h3><p>573 MiB, downloaded once. To change your language, run <code>sokuvert language de</code>.</p></div>
+    </div>
+  </section>
+
+  <section id="keys">
+    <h2>Choose your keys, or use none</h2>
     <div class="two">
-      <div><h2>No shortcut needed</h2><p>Turn on the icon, and it appears next to whatever you select in another language. One click translates. Ignore it, and it goes away.</p></div>
-      <img src="icon.png" width="1010" height="190" alt="Two lines of English text are selected. A small icon with a Chinese character and the letter A is next to the pointer.">
+      <div><h3>The keys that suit you</h3><p>sokuvert takes no keys by itself. If your desktop already uses one, it names the file and the line, and changes nothing. On GNOME one command is all. niri and sway need one line in their settings the first time, and the command tells you which. On KDE you add the keys in the system settings.</p></div>
+      <pre><code>$ sokuvert set shortcut Alt+T
+<span class="dim">shortcut = Alt+T
+Other programs do not get these keys any more.</span>
+$ sokuvert set shortcut Alt+Q
+<span class="hot">Alt+Q is already used by your desktop:
+/home/you/.config/niri/config.kdl, line 45</span></code></pre>
     </div>
     <div class="two">
-      <div><h2>Type instead</h2><p>A second shortcut opens a field that translates while you type. Enter copies the result.</p></div>
+      <div><h3>Or a click on an icon</h3><p>After <code>sokuvert set icon on</code>, it appears next to whatever you select in another language. One click translates. Ignore it, and it goes away after four seconds.</p></div>
+      <img src="icon.png" width="1010" height="190" alt="Two lines of English text are selected. A small icon with a Chinese character and the letter A is next to the pointer.">
+    </div>
+  </section>
+
+  <section id="more">
+    <h2>More than selected text</h2>
+    <div class="two">
+      <div><h3>Translate while you type</h3><p>A second shortcut opens a field that works with input methods. Write in your language, and Enter copies it in the other.</p></div>
       <img src="typing.png" width="1336" height="323" alt="A Chinese sentence in the typing field with its English translation below">
     </div>
     <div class="two">
-      <div><h2>Live subtitles</h2><p>A third one shows subtitles for whatever the computer is playing. It understands Chinese, English, Japanese and Korean speech.</p></div>
+      <div><h3>Subtitles for any sound</h3><p>Whatever the computer plays, from any program. It hears by itself whether it is Chinese, English, Japanese or Korean, and translates while people speak. Offline too.</p></div>
       <figure><img src="captions.png" width="1010" height="190" alt="Two lines of Chinese subtitles in a dark bar"><figcaption>From the film <cite>His Girl Friday</cite>, 1940.</figcaption></figure>
+    </div>
+  </section>
+
+  <section id="details">
+    <h2>Details you notice when you use it</h2>
+    <div class="cards">
+      <div><h3>Copy before it is done</h3><p>Click early, and the translation is copied the moment it is complete.</p></div>
+      <div><h3>Broken lines are joined</h3><p>Sentences that a terminal or a mail broke into lines are put together first. Lists and paragraphs stay.</p></div>
+      <div><h3>Easy to close</h3><p>Click elsewhere, press Esc or the same shortcut again. Long translations scroll with the wheel.</p></div>
+      <div><h3>An icon with manners</h3><p>It leaves double and triple clicks alone, and stays away from your own language, addresses, paths and names in code.</p></div>
+      <div><h3>Subtitles out of the way</h3><p>Clicks go through the bar. It hides after five seconds without speech and comes back when somebody speaks.</p></div>
+      <div><h3>Memory comes back</h3><p>After 15 minutes without use the model is freed. Waiting with the icon takes about 7 MB.</p></div>
+      <div><h3>At home in a terminal</h3><p><code>cat notes.txt | sokuvert print</code> translates a file, and <code>--to fr</code> picks another language once.</p></div>
+      <div><h3>Every setting is a command</h3><p>Size, colors, times and subtitles change with <code>sokuvert set</code>, and <code>default</code> brings them back.</p></div>
+      <div><h3>It tells you what is missing</h3><p><code>sokuvert status</code> shows what is set up, what your desktop can do and which command comes next.</p></div>
+      <div><h3>Installed for real, every time</h3><p>Each change is installed on Ubuntu 24.04 and 26.04 and has to translate and copy on GNOME, KDE and sway, automatically.</p></div>
+      <div><h3>Easy to remove</h3><p>It changes no system files, and a few commands from the README remove it completely.</p></div>
+      <div><h3>Open source</h3><p>All code has the MIT license, free to use and change. The translation model has the Apache License 2.0.</p></div>
     </div>
   </section>
 
@@ -88,7 +194,7 @@
     <h2>What to know before</h2>
     <ul>
       <li><strong>Nothing leaves your computer.</strong> Only <code>sokuvert setup</code> uses the network, to download the models.</li>
-      <li><strong>It needs some room:</strong> 610 MB on disk and about 470 MB of memory, up to 800 MB during a long text. Subtitles need 359 MiB more on disk. While they are on, memory use goes up to about 1.1 GB. After 15 minutes without use the program ends by itself, or waits with about 7 MB if the icon is on.</li>
+      <li><strong>It needs some room:</strong> 610 MB on disk and about 470 MB of memory, up to 800 MB during a long text. Subtitles need 359 MiB more on disk. While they are on, they need about 1 GB of memory, 1.3 GB at most. After 15 minutes without use the program ends by itself, or waits with about 7 MB if the icon is on.</li>
       <li><strong>It can be wrong.</strong> Everyday text, documentation and messages come out well. Names, idioms and special terms from games or trades often do not. Check anything that matters.</li>
       <li><strong>It needs Wayland.</strong> Translation works on niri, KDE Plasma, sway and GNOME. GNOME has neither the icon nor subtitles, and outside niri subtitles are not tested. <a href="https://github.com/rexllz/sokuvert#desktops">Details</a></li>
     </ul>
