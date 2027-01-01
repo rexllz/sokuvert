@@ -132,6 +132,9 @@ pub fn run_captions(config: &Config) -> Res<()> {
     fs::remove_file(&archive)?;
     run_other_captions(config)?;
     println!("Done. Play something and run: sokuvert captions");
+    if config.shortcuts[2].is_none() {
+        println!("Choose keys that start and end them: sokuvert set shortcut-captions Alt+Y");
+    }
     Ok(())
 }
 
@@ -176,7 +179,10 @@ pub fn run() -> Res<()> {
     println!("Ready. {}", direction(&config));
     println!("Another language: sokuvert language CODE");
     println!("Try it: select some text and run: sokuvert");
-    println!("An icon next to selected text instead of a shortcut: sokuvert set icon on");
+    if config.shortcuts[0].is_none() {
+        println!("No keys are taken by default. Choose yours: sokuvert set shortcut Alt+T");
+    }
+    println!("An icon next to selected text, without any keys: sokuvert set icon on");
     Ok(())
 }
 
