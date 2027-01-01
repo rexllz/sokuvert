@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f1ea">
+  <meta name="description" content="Linux 上快速的离线翻译工具。在任何程序里选中文字，译文就出现在鼠标旁边，还能显示实时字幕。">
+  <title>sokuvert · 选中文字，立刻看到译文</title>
+  <link rel="canonical" href="https://rexllz.github.io/sokuvert/zh.html">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://rexllz.github.io/sokuvert/zh.html">
+  <meta property="og:title" content="sokuvert · 选中文字，立刻看到译文">
+  <meta property="og:description" content="Linux 上快速的离线翻译工具。在任何程序里选中文字，译文就出现在鼠标旁边，还能显示实时字幕。">
+  <meta property="og:image" content="https://rexllz.github.io/sokuvert/preview.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="sokuvert · 选中文字，立刻看到译文">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="alternate" hreflang="en" href="https://rexllz.github.io/sokuvert/">
+  <link rel="alternate" hreflang="zh-Hans" href="https://rexllz.github.io/sokuvert/zh.html">
+  <link rel="icon" href="logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">跳到正文</a>
+<header>
+  <a class="brand" href="zh.html"><img src="logo.svg" alt="" width="40" height="40">sokuvert</a>
+  <nav>
+    <a href="#speed">速度</a>
+    <a href="#languages">语言</a>
+    <a href="#subtitles">字幕</a>
+    <a href="#details">细节</a>
+    <a href="#install">安装</a>
+    <a href="index.html" lang="en" hreflang="en">English</a>
+    <a href="https://github.com/rexllz/sokuvert">GitHub ↗</a>
+  </nav>
+</header>
+<main id="main">
+  <div class="hero">
+    <h1><mark>选中文字，</mark><br>立刻看到译文。</h1>
+    <p>Linux 上的离线翻译工具。在任何程序里选中文字，译文就出现在鼠标旁边。不用显卡，不用注册，一条命令就准备好。</p>
+    <div class="actions"><a class="button" href="#install">安装</a><a href="https://github.com/rexllz/sokuvert/blob/main/docs/guide.zh.md">使用指南</a></div>
+  </div>
+
+  <div class="facts">
+    <a href="#speed"><b>快</b><strong>0.11 秒</strong><span>译完一句话，只用处理器，不用显卡</span></a>
+    <a href="#offline"><b>离线</b><strong>0 上传</strong><span>文字、声音和译文都不离开你的电脑</span></a>
+    <a href="#quality"><b>准确</b><strong>腾讯 Hy‑MT3</strong><span>2026 年的专用翻译模型，18 亿参数，只为翻译训练</span></a>
+    <a href="#languages"><b>超多语言</b><strong>60 多种</strong><span>都能读懂，自动识别，能译成其中 14 种</span></a>
+    <a href="#subtitles"><b>实时字幕</b><strong>4 种语音</strong><span>听懂中、英、日、韩语，边说边译成你的语言</span></a>
+    <a href="#ready"><b>拿来就用</b><strong>1 条命令</strong><span>下载模型，认出你的语言，不用写配置</span></a>
+    <a href="#keys"><b>快捷键自己定</b><strong>不抢按键</strong><span>用哪个键你来选，被占用会告诉你</span></a>
+    <a href="#ready"><b>小巧</b><strong>3.2 MB</strong><span>程序的下载大小，模型另外 573 MiB；待命时约占 7 MB 内存</span></a>
+  </div>
+
+  <figure class="demo">
+    <picture><source srcset="speed-still.png" media="(prefers-reduced-motion: reduce)"><img src="speed.png" width="800" height="430" alt="选中一段 73 个词的英文并按下快捷键，0.69 秒后中文译文全部出现；一句短的用了 0.11 秒。"></picture>
+    <figcaption>实际速度：画面由程序画出，并按实测的时间播放。处理器是 Ryzen 9 9955HX，没有使用显卡。</figcaption>
+  </figure>
+
+  <section id="speed">
+    <h2>快：手还没离开键盘，译文已经到了</h2>
+    <p>短文字在按下快捷键 17 毫秒后就出现第一批译文。全部译完需要：</p>
+    <dl class="times">
+      <div><dt>一个词</dt><dd>16 毫秒</dd></div>
+      <div><dt>一句，13 个词</dt><dd>0.11 秒</dd></div>
+      <div><dt>一段，71 个词</dt><dd>0.67 秒</dd></div>
+      <div><dt>一页，290 个词</dt><dd>0.93 秒</dd></div>
+    </dl>
+    <div class="cards four">
+      <div><h3>专为一个模型写的引擎</h3><p>用 Rust 从头写成，不带通用框架。针对 AVX-512、AVX-VNNI 和 AVX2 各有一套计算代码，自动选最快的。</p></div>
+      <div><h3>打字时只算改动的部分</h3><p>没变的文字不重新读，还会参考上一次的译文来猜后面的词，猜错就丢掉，不影响结果。</p></div>
+      <div><h3>长文分成八段同时翻译</h3><p>2300 个词约 4 秒译完，第一批译文仍然马上出现。</p></div>
+      <div><h3>没启动也几乎不用等</h3><p>后台程序还没运行时，第一次翻译 0.13 秒就出字，所以不必开机常驻。</p></div>
+    </div>
+    <p class="soft">在一台 Ryzen 9 9955HX 笔记本上测得，英语译成中文。<a href="https://github.com/rexllz/sokuvert/blob/main/README.zh.md#速度">较旧的处理器</a>会慢一些，用 <code>sokuvert bench</code> 可以测你的电脑。</p>
+  </section>
+
+  <section id="offline">
+    <h2>离线：你选中了什么，只有你知道</h2>
+    <p>合同、邮件、聊天记录都可以放心选中。断网、坐飞机、在内网里，也照样能用。</p>
+    <div class="cards">
+      <div><h3>程序里没有联网代码</h3><p>只有 <code>sokuvert setup</code> 会调用 curl 下载模型，并用 SHA-256 核对文件。</p></div>
+      <div><h3>没有账号，没有统计</h3><p>不用注册，没有次数限制，原文和译文也不写进硬盘或日志。</p></div>
+      <div><h3>不该看的不看</h3><p>密码管理器标记为机密的内容不读取。字幕只听电脑播放的声音，不用麦克风。</p></div>
+    </div>
+  </section>
+
+  <section id="quality">
+    <h2>准确：技术文档、邮件、合同都读得通</h2>
+    <p>翻译模型是腾讯专门为翻译训练的 Hy-MT3。下面都是 sokuvert 的实际输出，一个字没改：</p>
+    <div class="out">
+      <div><i>技术文档</i><span lang="en">Back up the database before you upgrade. The migration cannot be undone.</span><b>升级前请备份数据库。迁移无法撤销。</b></div>
+      <div><i>工作邮件</i><span lang="ja">お忙しいところ恐れ入りますが、添付の資料をご確認いただけますでしょうか。</span><b>百忙之中打扰了，能否请您确认一下附件资料？</b></div>
+      <div><i>合同</i><span lang="en">Either party may terminate this agreement with thirty days' written notice.</span><b>任何一方均可提前三十天发出书面通知终止本协议。</b></div>
+      <div><i>新闻</i><span lang="en">The central bank left interest rates unchanged, but hinted at a cut in the spring.</span><b>央行维持了利率不变，但暗示将在春季下调。</b></div>
+      <div><i>聊天</i><span lang="en">Sorry, I overslept. Save me a seat, I'll be there in ten minutes!</span><b>抱歉，我睡过头了。请给我留个位置，我十分钟后到！</b></div>
+    </div>
+    <p class="soft">我们还用 840 个公开测试句试了 210 个翻译方向：没有一句空着或中途断掉，只有 2 句法语几乎原样返回。人名、俚语、习语以及游戏和行业术语仍然容易错，重要的内容请核对。本项目与腾讯没有关联。</p>
+  </section>
+
+  <section id="languages">
+    <h2>超多语言：60 多种都能读懂，不用先选是哪一种</h2>
+    <p>只需要选一次你的语言。别的语言都译成中文，中文译成英语。下面 19 种语言问的是同一件事，不用告诉它是哪一种，译出来都是这句，只是有的写成“火车站”：</p>
+    <div class="result">最近的车站在哪里？</div>
+    <ul class="wall">
+      <li lang="ja"><small>日本語</small>一番近い駅はどこですか。</li>
+      <li lang="ko"><small>한국어</small>가장 가까운 역이 어디예요?</li>
+      <li lang="fr"><small>Français</small>Où est la gare la plus proche ?</li>
+      <li lang="de"><small>Deutsch</small>Wo ist der nächste Bahnhof?</li>
+      <li lang="es"><small>Español</small>¿Dónde está la estación más cercana?</li>
+      <li lang="pt"><small>Português</small>Onde fica a estação mais próxima?</li>
+      <li lang="it"><small>Italiano</small>Dov'è la stazione più vicina?</li>
+      <li lang="nl"><small>Nederlands</small>Waar is het dichtstbijzijnde station?</li>
+      <li lang="ru"><small>Русский</small>Где находится ближайший вокзал?</li>
+      <li lang="uk"><small>Українська</small>Де найближчий вокзал?</li>
+      <li lang="pl"><small>Polski</small>Gdzie jest najbliższy dworzec?</li>
+      <li lang="sv"><small>Svenska</small>Var ligger närmaste tågstation?</li>
+      <li lang="tr"><small>Türkçe</small>En yakın tren istasyonu nerede?</li>
+      <li lang="el"><small>Ελληνικά</small>Πού είναι ο πλησιέστερος σταθμός;</li>
+      <li lang="ar" dir="rtl"><small>العربية</small>أين تقع أقرب محطة قطار؟</li>
+      <li lang="he" dir="rtl"><small>עברית</small>איפה תחנת הרכבת הקרובה ביותר?</li>
+      <li lang="hi"><small>हिन्दी</small>सबसे नज़दीकी रेलवे स्टेशन कहाँ है?</li>
+      <li lang="th"><small>ไทย</small>สถานีรถไฟที่ใกล้ที่สุดอยู่ที่ไหน</li>
+      <li lang="id"><small>Bahasa Indonesia</small>Di mana stasiun kereta terdekat?</li>
+    </ul>
+    <p>可以译成中文、英语、日语、韩语、法语、德语、西班牙语、葡萄牙语、意大利语、荷兰语、瑞典语、俄语、土耳其语和越南语，任意两种之间直接翻译，一共 182 个方向，不用另外下载。</p>
+    <p class="soft">“60 多种”是实测的结果：从公开测试集 FLORES-200 里取 98 种语言各 4 句，译成英语，再和人工译文对比，其中 67 种足够接近。芬兰语、巴斯克语和索马里语等经常译错。</p>
+  </section>
+
+  <section id="ready">
+    <h2>拿来就用：一条命令，全部准备好</h2>
+    <pre><code>$ sokuvert setup
+<span class="dim">Ready. Everything is translated into Chinese, and Chinese into English.</span>
+$ sokuvert print "Où est la gare la plus proche ?"
+<span class="hot">最近的车站在哪里？</span>
+$ sokuvert set icon on
+<span class="dim">icon = on</span></code></pre>
+    <p>最后一条打开图标。从这时起，在任何程序里选中外语文字，点一下图标就能看到译文。GNOME 没有图标，请选一个快捷键。</p>
+    <div class="cards">
+      <div><h3>不用编译，不用 root</h3><p>压缩包只有 3.2 MB，程序就是一个文件，放进自己的目录就能运行。</p></div>
+      <div><h3>不用写配置</h3><p>自动把桌面的语言当作你的语言，自动识别原文，自动跟随深色或浅色主题。</p></div>
+      <div><h3>一个模型管所有语言</h3><p>只下载一次，573 MiB。想换语言，运行 <code>sokuvert language ja</code> 就行。</p></div>
+    </div>
+  </section>
+
+  <section id="keys">
+    <h2>快捷键你来定，也可以完全不用</h2>
+    <div class="two">
+      <div><h3>选自己顺手的键</h3><p>sokuvert 不会自己占用任何按键。桌面已经用了的键，它会指出在哪个文件第几行，并且什么都不改。GNOME 上一条命令就生效；niri 和 sway 第一次要在桌面配置里加一行，命令会告诉你加什么；KDE 在系统设置里添加。</p></div>
+      <pre><code>$ sokuvert set shortcut Alt+T
+<span class="dim">shortcut = Alt+T
+Other programs do not get these keys any more.</span>
+$ sokuvert set shortcut Alt+Q
+<span class="hot">Alt+Q is already used by your desktop:
+/home/you/.config/niri/config.kdl, line 45</span></code></pre>
+    </div>
+    <div class="two">
+      <div><h3>或者点一下图标</h3><p>运行 <code>sokuvert set icon on</code> 以后，选中外语文字，旁边就会出现它。点一下就翻译，不理它，四秒后自己消失。</p></div>
+      <img src="icon.png" width="1010" height="190" alt="选中了两行英文，鼠标旁边有一个带“文”和字母 A 的小图标">
+    </div>
+  </section>
+
+  <section id="subtitles">
+    <h2>实时字幕：电脑在放什么，就译什么</h2>
+    <p>视频、游戏、通话都行，不管来自哪个程序。字幕每半秒更新一次，人还在说，译文就已经出来了。同样离线。</p>
+    <figure class="wide"><img src="captions.png" width="1010" height="190" alt="深色字幕条里的两行中文字幕"><figcaption>片段来自 1940 年的电影《女友礼拜五》。</figcaption></figure>
+    <div class="cards">
+      <div><h3>自动听出语言</h3><p>中文、英语、日语和韩语都不用先选。中途换了语言，通常二到四秒就能跟上。</p></div>
+      <div><h3>调低音量也能听</h3><p>听的是电脑放出的声音，不是麦克风。有多个声音输出时，可以指定听哪一个。</p></div>
+      <div><h3>不用管它</h3><p>五秒没人说话就隐藏，有人说话再出现。15 分钟没有声音，就自己结束。</p></div>
+    </div>
+    <pre><code>$ sokuvert setup captions
+$ sokuvert set shortcut-captions Alt+Y</code></pre>
+    <p class="soft">语音模型只下载一次，359 MiB。人名和游戏术语常常译错，字幕条会挡住视频自带的字幕。目前只在 niri 上测试过，GNOME 不支持。</p>
+  </section>
+
+  <section id="typing">
+    <h2>打字翻译：写中文，直接出英文</h2>
+    <div class="two">
+      <div><h3>边打字边翻译</h3><p>第二个快捷键打开输入框，支持输入法，按回车就复制译文。想写日语，运行 <code>sokuvert language zh ja</code>。</p></div>
+      <img src="typing.png" width="1336" height="323" alt="输入框里是一句中文，下面是英文译文">
+    </div>
+  </section>
+
+  <section id="details">
+    <h2>这些细节，用起来才知道</h2>
+    <div class="cards">
+      <div><h3>没译完也能先复制</h3><p>提前点一下，译完的那一刻自动进剪贴板。</p></div>
+      <div><h3>断行会先接好</h3><p>终端和邮件里被折成几行的句子，接起来再翻译，列表和段落保持原样。</p></div>
+      <div><h3>想关就关</h3><p>点别处、按 Esc 或再按一次快捷键都行。长译文可以用滚轮翻。</p></div>
+      <div><h3>图标懂得回避</h3><p>不打扰双击和三击。选中自己的语言、网址、路径或代码里的名字时不出现。</p></div>
+      <div><h3>字幕不挡操作</h3><p>鼠标可以穿过字幕条，照常点到下面的窗口。</p></div>
+      <div><h3>内存用完就还</h3><p>15 分钟不用，自动释放模型。开着图标待命时，只占约 7 MB。</p></div>
+      <div><h3>终端里也能用</h3><p><code>cat notes.txt | sokuvert print</code> 直接翻译文件，<code>--to fr</code> 临时换一种语言。</p></div>
+      <div><h3>设置一条命令就改</h3><p>字号、颜色、停留时间、字幕规则都能用 <code>sokuvert set</code> 改，写 <code>default</code> 就恢复。</p></div>
+      <div><h3>有问题自己会说</h3><p><code>sokuvert status</code> 列出装好了什么、桌面支持什么，以及下一步该运行哪条命令。</p></div>
+      <div><h3>每次改动都实际装一遍</h3><p>在 Ubuntu 24.04 和 26.04 的 GNOME、KDE、sway 上自动安装、翻译、复制，通过了才算完成。</p></div>
+      <div><h3>卸载也简单</h3><p>不改任何系统文件，README 里的几条命令就能删干净。</p></div>
+      <div><h3>开源，随便用</h3><p>全部代码采用 MIT 许可，可以自由使用和修改。翻译模型采用 Apache 2.0 许可。</p></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>使用前请了解</h2>
+    <ul>
+      <li><strong>内容不会离开你的电脑。</strong>只有 <code>sokuvert setup</code> 下载模型时需要联网。</li>
+      <li><strong>需要一些空间：</strong>硬盘 610 MB，内存约 470 MB，翻译长文时最多 800 MB。字幕另外需要约 415 MB 硬盘空间，开着时内存约 1 GB，最多 1.3 GB。15 分钟不用，程序会自动退出；开着图标时则留着待命，约占 7 MB。</li>
+      <li><strong>译文可能有错。</strong>日常文字、技术文档和聊天消息译得不错，人名、习语以及游戏和行业术语经常出错。重要的内容请核对。</li>
+      <li><strong>需要 Wayland。</strong>niri、KDE Plasma、sway 和 GNOME 都能翻译。GNOME 没有图标和字幕，niri 以外的桌面没有测试过字幕。<a href="https://github.com/rexllz/sokuvert/blob/main/README.zh.md#桌面">详细说明</a></li>
+    </ul>
+  </section>
+
+  <section id="install">
+    <h2>安装</h2>
+    <p>从<a href="https://github.com/rexllz/sokuvert/releases/latest">最新版本</a>下载压缩包。glibc 2.35 或更新的 x86-64 系统都能运行，例如 Ubuntu 22.04，不需要编译。</p>
+    <pre><code>tar -xzf sokuvert-*-linux-x86_64.tar.gz
+install -Dm755 sokuvert-*-linux-x86_64/sokuvert ~/.local/bin/sokuvert
+sokuvert setup
+sokuvert print "この店はどこですか。"</code></pre>
+    <p>桌面是中文时，最后一条命令应该输出“这家店在哪里？”。然后<a href="https://github.com/rexllz/sokuvert/blob/main/README.zh.md#使用">打开图标或选好快捷键</a>就能用了，各只要一条命令。</p>
+  </section>
+</main>
+<footer>
+  <span>Copyright (c) 2026 <a href="https://github.com/rexllz">rexllz</a> · <a href="LICENSE.txt">MIT</a></span>
+  <a href="https://github.com/rexllz/sokuvert/blob/main/README.zh.md#许可">模型和致谢</a>
+  <a href="https://github.com/rexllz/sokuvert/blob/main/SECURITY.md">隐私（英文）</a>
+  <a href="https://github.com/rexllz/sokuvert/tree/main/site">网页源码 ↗</a>
+</footer>
+</body>
+</html>
