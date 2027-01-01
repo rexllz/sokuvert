@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f1ea">
+  <meta name="description" content="Linux 上快速的离线翻译工具。在任何程序里选中文字，译文就出现在鼠标旁边，还能显示实时字幕。">
+  <title>sokuvert · 选中文字，立刻看到译文</title>
+  <link rel="canonical" href="https://rexllz.github.io/sokuvert/zh.html">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://rexllz.github.io/sokuvert/zh.html">
+  <meta property="og:title" content="sokuvert · 选中文字，立刻看到译文">
+  <meta property="og:description" content="Linux 上快速的离线翻译工具。在任何程序里选中文字，译文就出现在鼠标旁边，还能显示实时字幕。">
+  <meta property="og:image" content="https://rexllz.github.io/sokuvert/preview.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="sokuvert · 选中文字，立刻看到译文">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="alternate" hreflang="en" href="https://rexllz.github.io/sokuvert/">
+  <link rel="alternate" hreflang="zh-Hans" href="https://rexllz.github.io/sokuvert/zh.html">
+  <link rel="icon" href="logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">跳到正文</a>
+<header>
+  <a class="brand" href="zh.html"><img src="logo.svg" alt="" width="40" height="40">sokuvert</a>
+  <nav>
+    <a href="#speed">速度</a>
+    <a href="#install">安装</a>
+    <a href="index.html" lang="en" hreflang="en">English</a>
+    <a href="https://github.com/rexllz/sokuvert">GitHub ↗</a>
+  </nav>
+</header>
+<main id="main">
+  <div class="hero">
+    <h1><mark>选中文字，</mark><br>立刻看到译文。</h1>
+    <p>Linux 上的翻译工具。译文直接出现在鼠标旁边，不用离开正在用的程序。它在你自己的处理器上离线运行。</p>
+    <div class="actions"><a class="button" href="#install">安装</a><a href="https://github.com/rexllz/sokuvert/blob/main/docs/guide.zh.md">使用指南</a></div>
+  </div>
+
+  <figure class="demo">
+    <picture><source srcset="speed-still.png" media="(prefers-reduced-motion: reduce)"><img src="speed.png" width="800" height="430" alt="选中一段 73 个词的英文并按下快捷键，0.69 秒后中文译文全部出现；一句短的用了 0.11 秒。"></picture>
+    <figcaption>实际速度：画面由程序画出，并按实测的时间播放。处理器是 Ryzen 9 9955HX，没有使用显卡。</figcaption>
+  </figure>
+
+  <section>
+    <h2>自动识别语言</h2>
+    <p>只需要选一次你的语言。别的语言都译成中文，中文译成英语。点一下译文就复制，点别处就关闭。</p>
+    <div class="pair">
+      <span lang="ja">昨日は終電を逃して、タクシーで帰りました。</span><b>昨天我错过了末班车，乘出租车回家了。</b>
+      <span lang="ko">내일 친구와 영화를 보러 갈 거예요.</span><b>明天我要和朋友去看电影。</b>
+      <span lang="es">¿Dónde puedo cargar el móvil?</span><b>我可以在哪里给手机充电？</b>
+      <span lang="fr">Le musée est fermé le mardi.</span><b>博物馆周二关闭。</b>
+    </div>
+  </section>
+
+  <section id="speed">
+    <h2>不用显卡也很快</h2>
+    <p>翻译引擎用 Rust 专门为这一个模型编写。短文字在按下快捷键 17 毫秒后就出现第一批译文。全部译完需要：</p>
+    <dl class="times">
+      <div><dt>一个词</dt><dd>16 毫秒</dd></div>
+      <div><dt>一句，13 个词</dt><dd>0.11 秒</dd></div>
+      <div><dt>一段，71 个词</dt><dd>0.67 秒</dd></div>
+      <div><dt>一页，290 个词</dt><dd>0.93 秒</dd></div>
+    </dl>
+    <p class="soft">在一台 Ryzen 9 9955HX 笔记本上测得，英语译成中文。<a href="https://github.com/rexllz/sokuvert/blob/main/README.zh.md#速度">较旧的处理器</a>会慢一些，用 <code>sokuvert bench</code> 可以测你的电脑。</p>
+  </section>
+
+  <section>
+    <div class="two">
+      <div><h2>也可以打字</h2><p>第二个快捷键会打开输入框，边打字边翻译，按回车复制译文。</p></div>
+      <img src="typing.png" width="1336" height="323" alt="输入框里是一句中文，下面是英文译文">
+    </div>
+    <div class="two">
+      <div><h2>实时字幕</h2><p>第三个快捷键给电脑正在播放的声音加上字幕，能听懂中文、英语、日语和韩语。</p></div>
+      <figure><img src="captions.png" width="1010" height="190" alt="深色字幕条里的两行中文字幕"><figcaption>片段来自 1940 年的电影《女友礼拜五》。</figcaption></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>使用前请了解</h2>
+    <ul>
+      <li><strong>内容不会离开你的电脑。</strong>只有 <code>sokuvert setup</code> 下载模型时需要联网。</li>
+      <li><strong>需要一些空间：</strong>硬盘 610 MB，内存约 470 MB，翻译长文时最多 800 MB。字幕另外需要 359 MiB 硬盘空间。15 分钟不用，程序会自动退出。</li>
+      <li><strong>译文可能有错。</strong>日常文字、技术文档和聊天消息译得不错，人名、习语以及游戏和行业术语经常出错。重要的内容请核对。</li>
+      <li><strong>需要 Wayland。</strong>niri、KDE Plasma、sway 和 GNOME 都能翻译。GNOME 没有字幕，niri 以外的桌面没有测试过字幕。<a href="https://github.com/rexllz/sokuvert/blob/main/README.zh.md#桌面">详细说明</a></li>
+    </ul>
+  </section>
+
+  <section id="install">
+    <h2>安装</h2>
+    <p>从<a href="https://github.com/rexllz/sokuvert/releases/latest">最新版本</a>下载压缩包。glibc 2.35 或更新的 x86-64 系统都能运行，例如 Ubuntu 22.04，不需要编译。</p>
+    <pre><code>tar -xzf sokuvert-*-linux-x86_64.tar.gz
+install -Dm755 sokuvert-*-linux-x86_64/sokuvert ~/.local/bin/sokuvert
+sokuvert setup
+sokuvert print "この店はどこですか。"</code></pre>
+    <p>桌面是中文时，最后一条命令应该输出“这家店在哪里？”。然后<a href="https://github.com/rexllz/sokuvert/blob/main/README.zh.md#使用">绑定快捷键</a>就能用了。</p>
+  </section>
+</main>
+<footer>
+  <span>Copyright (c) 2026 <a href="https://github.com/rexllz">rexllz</a> · <a href="LICENSE.txt">MIT</a></span>
+  <a href="https://github.com/rexllz/sokuvert/blob/main/README.zh.md#许可">模型和致谢</a>
+  <a href="https://github.com/rexllz/sokuvert/blob/main/SECURITY.md">隐私（英文）</a>
+  <a href="https://github.com/rexllz/sokuvert/tree/main/site">网页源码 ↗</a>
+</footer>
+</body>
+</html>

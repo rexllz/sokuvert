@@ -21,6 +21,7 @@ problems [privately](SECURITY.md).
 | `crates/sokuvert/src/bench.rs` | The speed test behind `sokuvert bench` |
 | `crates/sokuvert-speech` | Recognizes speech and its language for the subtitles |
 | `crates/desktop-test` | Operates the installed program in a real desktop session, for the hosted checks |
+| `site` | The introduction page, plain HTML without scripts, and the pictures that the READMEs share with it |
 | `package-linux.sh` | Builds the download. Releases are built by the hosted checks, on the oldest system |
 
 ## Check a change
@@ -48,4 +49,4 @@ For a change to the panel, try it on a Wayland session and say what you tried:
 select and copy, click elsewhere, type with an input method, and a text that is
 longer than the screen. On `main`, or when started by hand, the hosted checks also install the download on Ubuntu and try
 the panel on GNOME, KDE and sway with `crates/desktop-test`. Rules for single programs or window titles do not
-belong here. Keep both READMEs and both guides true.
+belong here. Keep both READMEs, both guides and both pages in `site` true.

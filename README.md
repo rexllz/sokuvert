@@ -27,7 +27,13 @@ Read text in another language without leaving the program you are in.
 It translates [many languages](#languages) with one model of 573 MiB, which runs on your processor, offline. Nothing you
 select or type leaves the computer.
 
-<p align="center"><img src="docs/selection.png" alt="Three selected lines of English release notes, with their Chinese translation in a small dark panel below the pointer" width="640"></p>
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="site/speed-still.png">
+    <img src="site/speed.png" alt="A paragraph of 73 English words is selected and the shortcut pressed. Its Chinese translation is complete after 0.69 seconds, and that of a short sentence after 0.11 seconds." width="720">
+  </picture><br>
+  <sub>Real speed: the pictures the program drew, each at its measured time. Ryzen 9 9955HX, no graphics card used.</sub>
+</p>
 
 ## Install
 
@@ -79,7 +85,7 @@ In niri, `repeat=false` matters, because the same key also closes the panel.
 
 `Alt+T` translates the selection. `Alt+Shift+T` opens a field that translates while you type:
 
-<p align="center"><img src="docs/typing.png" alt="A Chinese sentence in the typing field with its English translation below" width="640"></p>
+<p align="center"><img src="site/typing.png" alt="A Chinese sentence in the typing field with its English translation below" width="640"></p>
 
 In both, Enter copies and Esc closes. In a terminal, use `sokuvert print "some text"`.
 The [guide](docs/guide.md) lists all keys, commands and settings.
@@ -111,7 +117,7 @@ Press the key while a video, a game or a call is playing. A bar at the bottom of
 language. sokuvert notices by itself whether somebody speaks Chinese, English, Japanese or Korean. Press the key again to
 end it, or let it end by itself after 15 minutes without any sound. Other languages do not have subtitles yet.
 
-<p align="center"><img src="docs/captions.png" alt="Two lines of Chinese subtitles in a dark bar" width="640"></p>
+<p align="center"><img src="site/captions.png" alt="Two lines of Chinese subtitles in a dark bar" width="640"></p>
 
 ### Desktops
 

@@ -19,7 +19,13 @@
 
 一个 573 MiB 的模型就能翻译[多种语言](#语言)。它在你自己的处理器上离线运行，选中和输入的内容都不会离开这台电脑。
 
-<p align="center"><img src="docs/selection.png" alt="选中了三行英文更新说明，鼠标下方的深色小窗里是中文译文" width="640"></p>
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="site/speed-still.png">
+    <img src="site/speed.png" alt="选中一段 73 个词的英文并按下快捷键，0.69 秒后中文译文全部出现；一句短的用了 0.11 秒。" width="720">
+  </picture><br>
+  <sub>实际速度：画面由程序画出，并按实测的时间播放。处理器是 Ryzen 9 9955HX，没有使用显卡。</sub>
+</p>
 
 ## 安装
 
@@ -64,7 +70,7 @@ Alt+Shift+T repeat=false { spawn "sokuvert" "type"; }
 
 `Alt+T` 翻译选中的文字。`Alt+Shift+T` 打开输入框，边打字边翻译：
 
-<p align="center"><img src="docs/typing.png" alt="输入框里是一句中文，下面是英文译文" width="640"></p>
+<p align="center"><img src="site/typing.png" alt="输入框里是一句中文，下面是英文译文" width="640"></p>
 
 两种小窗里都可以按回车复制、按 Esc 关闭。在终端里用 `sokuvert print "文字"`。全部按键、命令和设置见[使用指南](docs/guide.zh.md)。
 
@@ -91,7 +97,7 @@ sokuvert setup captions
 
 播放视频、游戏或通话时按一下，屏幕下方就会用你的语言显示正在说的话。说的是中文、英语、日语还是韩语会自动识别。再按一次关闭；连续 15 分钟完全没有声音也会自动结束。其他语言暂时没有字幕。
 
-<p align="center"><img src="docs/captions.png" alt="深色字幕条里的两行中文字幕" width="640"></p>
+<p align="center"><img src="site/captions.png" alt="深色字幕条里的两行中文字幕" width="640"></p>
 
 ### 桌面
 

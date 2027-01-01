@@ -15,6 +15,9 @@
 
 If you copy before the translation is complete, it is copied as soon as it is done.
 
+Lines that a terminal or a mail broke in the middle of a sentence are joined before translating. Lists and paragraphs stay
+as they are.
+
 ## Commands
 
 | Command | What it does |

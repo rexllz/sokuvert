@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f4f1ea">
+  <meta name="description" content="A fast offline translator for Linux. Select text in any program and read it in your language next to the pointer, or show live subtitles.">
+  <title>sokuvert · Select text and see the translation</title>
+  <link rel="canonical" href="https://rexllz.github.io/sokuvert/">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://rexllz.github.io/sokuvert/">
+  <meta property="og:title" content="sokuvert · Select text and see the translation">
+  <meta property="og:description" content="A fast offline translator for Linux. Select text in any program and read it in your language next to the pointer, or show live subtitles.">
+  <meta property="og:image" content="https://rexllz.github.io/sokuvert/preview.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="sokuvert · Select text and see the translation">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="alternate" hreflang="en" href="https://rexllz.github.io/sokuvert/">
+  <link rel="alternate" hreflang="zh-Hans" href="https://rexllz.github.io/sokuvert/zh.html">
+  <link rel="icon" href="logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header>
+  <a class="brand" href="index.html"><img src="logo.svg" alt="" width="40" height="40">sokuvert</a>
+  <nav>
+    <a href="#speed">Speed</a>
+    <a href="#install">Install</a>
+    <a href="zh.html" lang="zh-Hans" hreflang="zh-Hans">简体中文</a>
+    <a href="https://github.com/rexllz/sokuvert">GitHub ↗</a>
+  </nav>
+</header>
+<main id="main">
+  <div class="hero">
+    <h1><mark>Select text.</mark><br>See the translation.</h1>
+    <p>A translator for Linux that answers next to your pointer, in the program you are already in. It runs on your own processor, offline.</p>
+    <div class="actions"><a class="button" href="#install">Install</a><a href="https://github.com/rexllz/sokuvert/blob/main/docs/guide.md">Read the guide</a></div>
+  </div>
+
+  <figure class="demo">
+    <picture><source srcset="speed-still.png" media="(prefers-reduced-motion: reduce)"><img src="speed.png" width="800" height="430" alt="A paragraph of 73 English words is selected and the shortcut pressed. Its Chinese translation is complete after 0.69 seconds, and that of a short sentence after 0.11 seconds."></picture>
+    <figcaption>Real speed. These are the pictures the program drew, each at its measured time. Ryzen 9 9955HX, no graphics card used.</figcaption>
+  </figure>
+
+  <section>
+    <h2>It notices the language by itself</h2>
+    <p>You choose your language once. Everything else becomes yours, and yours becomes English. Click the result to copy it, or anywhere else to close it.</p>
+    <div class="pair">
+      <span lang="ja">昨日は終電を逃して、タクシーで帰りました。</span><b>Yesterday, I missed the last train and went home by taxi.</b>
+      <span lang="ko">내일 친구와 영화를 보러 갈 거예요.</span><b>I'm going to go see a movie with a friend tomorrow.</b>
+      <span lang="es">¿Dónde puedo cargar el móvil?</span><b>Where can I charge my phone?</b>
+      <span lang="fr">Le musée est fermé le mardi.</span><b>The museum is closed on Tuesday.</b>
+    </div>
+  </section>
+
+  <section id="speed">
+    <h2>Fast without a graphics card</h2>
+    <p>The engine is written in Rust for this one model. The first words of a short text appear 17 milliseconds after the shortcut. Complete translations take:</p>
+    <dl class="times">
+      <div><dt>a word</dt><dd>16 ms</dd></div>
+      <div><dt>a sentence, 13 words</dt><dd>0.11 s</dd></div>
+      <div><dt>a paragraph, 71 words</dt><dd>0.67 s</dd></div>
+      <div><dt>a page, 290 words</dt><dd>0.93 s</dd></div>
+    </dl>
+    <p class="soft">Measured on a laptop with a Ryzen 9 9955HX. <a href="https://github.com/rexllz/sokuvert#how-fast-it-is">Older processors</a> need somewhat longer, and <code>sokuvert bench</code> measures yours.</p>
+  </section>
+
+  <section>
+    <div class="two">
+      <div><h2>Type instead</h2><p>A second shortcut opens a field that translates while you type. Enter copies the result.</p></div>
+      <img src="typing.png" width="1336" height="323" alt="A Chinese sentence in the typing field with its English translation below">
+    </div>
+    <div class="two">
+      <div><h2>Live subtitles</h2><p>A third one shows subtitles for whatever the computer is playing. It understands Chinese, English, Japanese and Korean speech.</p></div>
+      <figure><img src="captions.png" width="1010" height="190" alt="Two lines of Chinese subtitles in a dark bar"><figcaption>From the film <cite>His Girl Friday</cite>, 1940.</figcaption></figure>
+    </div>
+  </section>
+
+  <section>
+    <h2>What to know before</h2>
+    <ul>
+      <li><strong>Nothing leaves your computer.</strong> Only <code>sokuvert setup</code> uses the network, to download the models.</li>
+      <li><strong>It needs some room:</strong> 610 MB on disk and about 470 MB of memory, up to 800 MB during a long text. Subtitles need 359 MiB more on disk. After 15 minutes without use the program ends by itself.</li>
+      <li><strong>It can be wrong.</strong> Everyday text, documentation and messages come out well. Names, idioms and special terms from games or trades often do not. Check anything that matters.</li>
+      <li><strong>It needs Wayland.</strong> Translation works on niri, KDE Plasma, sway and GNOME. GNOME has no subtitles, and outside niri they are not tested. <a href="https://github.com/rexllz/sokuvert#desktops">Details</a></li>
+    </ul>
+  </section>
+
+  <section id="install">
+    <h2>Install</h2>
+    <p>Download the archive from the <a href="https://github.com/rexllz/sokuvert/releases/latest">latest release</a>. It runs on x86-64 systems with glibc 2.35 or newer, such as Ubuntu 22.04. Nothing has to be compiled.</p>
+    <pre><code>tar -xzf sokuvert-*-linux-x86_64.tar.gz
+install -Dm755 sokuvert-*-linux-x86_64/sokuvert ~/.local/bin/sokuvert
+sokuvert setup
+sokuvert print "この店はどこですか。"</code></pre>
+    <p>The last command should ask where this shop is, in your language. Then <a href="https://github.com/rexllz/sokuvert#use-it">bind your shortcuts</a>.</p>
+  </section>
+</main>
+<footer>
+  <span>Copyright (c) 2026 <a href="https://github.com/rexllz">rexllz</a> · <a href="LICENSE.txt">MIT</a></span>
+  <a href="https://github.com/rexllz/sokuvert#license">Models and credits</a>
+  <a href="https://github.com/rexllz/sokuvert/blob/main/SECURITY.md">Privacy</a>
+  <a href="https://github.com/rexllz/sokuvert/tree/main/site">Page source ↗</a>
+</footer>
+</body>
+</html>
