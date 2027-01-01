@@ -14,6 +14,8 @@ use std::sync::Arc;
 const KEPT: usize = 5 * RATE;
 const ENOUGH: usize = 5 * RATE / 2;
 const ENOUGH_IN_DOUBT: usize = 3 * RATE / 2;
+/// So much is enough once it is followed by silence.
+const SHORT: usize = RATE;
 /// After this long without any sound, somebody else may speak.
 const NEW: usize = 3 * RATE;
 /// The language is checked this often, even without a reason.
@@ -111,8 +113,12 @@ impl Watch {
             (self.doubt, self.wait, self.cleared) = (doubt, 0, false);
         }
         let doubt = doubt != Doubt::None;
+        if self.silence > 0 {
+            // Nothing more may come for a long time, so what was said has to be settled now, even if it was short.
+            return self.checked.is_none_or(|c| c >= self.silence)
+                && (self.hides() || (SHORT..ENOUGH).contains(&self.sound));
+        }
         self.sound >= if doubt { ENOUGH_IN_DOUBT } else { ENOUGH }
-            && self.silence == 0
             && self
                 .checked
                 .is_none_or(|c| c >= ALWAYS || doubt && c >= self.wait.max(FIRST_WAIT) || self.suspect && c >= RATE)
@@ -121,7 +127,7 @@ impl Watch {
     /// Takes the result of a check. True if the other model has to go on.
     fn decide(&mut self, other: bool) -> bool {
         self.checked = Some(0);
-        if other && (self.doubt != Doubt::None || self.suspect) {
+        if other && (self.doubt != Doubt::None || self.suspect || self.silence > 0) {
             return true;
         }
         (self.suspect, self.cleared) = (other, !other);
@@ -323,6 +329,24 @@ mod tests {
         let mut w = Watch::default();
         w.decide(true);
         assert!(!w.decide(false) && !w.hides());
+    }
+
+    #[test]
+    fn silence_settles_what_was_said() {
+        let pause = |w: &mut Watch| w.take(&[0.0; RATE / 2]);
+        // A short sentence in another language, which the quick model finds nothing in.
+        let mut w = Watch::default();
+        hear(&mut w, 2);
+        pause(&mut w);
+        assert!(w.is_due(Doubt::None) && w.decide(true));
+        // Found once, and then the speaker stops: nothing may stay hidden.
+        let mut w = Watch::default();
+        hear(&mut w, 5);
+        assert!(w.is_due(Doubt::None) && !w.decide(true) && w.hides());
+        pause(&mut w);
+        assert!(w.is_due(Doubt::None) && !w.decide(false) && !w.hides());
+        pause(&mut w);
+        assert!(!w.is_due(Doubt::None), "once is enough");
     }
 
     #[test]
