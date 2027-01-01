@@ -1,6 +1,7 @@
 //! Cuts speech without an end into sentences.
 
 use crate::{RATE, Res, Token};
+use std::borrow::Cow;
 
 /// A sentence is over if this much sound or this many tokens follow its mark. Before that, the mark can still change.
 const SURE: usize = RATE * 7 / 10;
@@ -50,17 +51,11 @@ impl Speech {
     pub fn go_on(&mut self, more: &[f32], mut hear: impl FnMut(&[f32]) -> Res<Vec<Token>>) -> Res<Heard> {
         self.sound.extend_from_slice(more);
         let mut result = Heard::default();
-        if self.sound[self.done..].chunks(FRAME).all(|f| loudness(f) < SILENT) {
+        if is_silent(&self.sound[self.done..]) {
             self.forget(self.sound.len().saturating_sub(LEAD).max(self.done));
             return Ok(result);
         }
-        let peak = self.sound.iter().fold(0.0f32, |p, v| p.max(v.abs()));
-        let gain = (CLEAR / peak).clamp(1.0, MOST_GAIN);
-        let tokens = if gain > 1.0 {
-            hear(&self.sound.iter().map(|v| v * gain).collect::<Vec<_>>())?
-        } else {
-            hear(&self.sound)?
-        };
+        let tokens = hear(&clear(&self.sound))?;
         let mut tokens = tokens.as_slice();
         loop {
             tokens = &tokens[self.old(tokens)..];
@@ -133,6 +128,21 @@ impl Speech {
     }
 }
 
+/// The sound, loud enough for the model.
+pub(crate) fn clear(sound: &[f32]) -> Cow<'_, [f32]> {
+    let peak = sound.iter().fold(0.0f32, |p, v| p.max(v.abs()));
+    let gain = (CLEAR / peak).clamp(1.0, MOST_GAIN);
+    if gain > 1.0 {
+        sound.iter().map(|v| v * gain).collect()
+    } else {
+        sound.into()
+    }
+}
+
+pub(crate) fn is_silent(sound: &[f32]) -> bool {
+    sound.chunks(FRAME).all(|f| loudness(f) < SILENT)
+}
+
 fn loudness(sound: &[f32]) -> f32 {
     let mean = sound.iter().sum::<f32>() / sound.len() as f32;
     sound.iter().map(|v| (v - mean).powi(2)).sum::<f32>() / sound.len() as f32
@@ -189,6 +199,10 @@ fn is_wide(text: &str) -> bool {
     text.chars().next().is_some_and(|c| c >= '\u{2e80}')
 }
 
+fn is_korean(c: char) -> bool {
+    matches!(c, '\u{ac00}'..='\u{d7a3}')
+}
+
 /// Puts tokens together, without the sounds of hesitation.
 fn text(tokens: &[Token]) -> String {
     let mut text = String::new();
@@ -209,7 +223,11 @@ fn text(tokens: &[Token]) -> String {
         if t.text.is_empty() {
             continue;
         }
-        if space && !is_wide(&t.text) && text.ends_with(|c: char| c.is_ascii()) {
+        // Korean has wide letters, but spaces between its words.
+        if space
+            && (!is_wide(&t.text) || t.text.starts_with(is_korean))
+            && text.ends_with(|c: char| c.is_ascii() || is_korean(c))
+        {
             text.push(' ');
         }
         space = false;
@@ -227,6 +245,7 @@ mod tests {
             text: t.trim_start_matches('_').into(),
             starts: t.starts_with('_'),
             at: (at * RATE as f32) as usize,
+            sure: 1.0,
         };
         list.iter().map(token).collect()
     }
@@ -266,6 +285,8 @@ mod tests {
             ("_。", 0.6),
         ];
         assert_eq!(text(&tokens(&all)), "用Linux吧。");
+        let all = [("_이", 0.1), ("제", 0.2), ("_보", 0.3), ("여줍니다", 0.4), (".", 0.5)];
+        assert_eq!(text(&tokens(&all)), "이제 보여줍니다.");
     }
 
     #[test]
@@ -311,7 +332,12 @@ mod tests {
             let level = sound[at].abs();
             let size = sound[at..].iter().take_while(|v| v.abs() == level).count();
             at += size;
-            let token = |text: String, at| Token { text, starts: true, at };
+            let token = |text: String, at| Token {
+                text,
+                starts: true,
+                at,
+                sure: 1.0,
+            };
             if level > 0.05 {
                 found.push(token(format!("w{}", (level * 100.0).round()), at));
             } else if size >= RATE / 2 && !found.is_empty() {

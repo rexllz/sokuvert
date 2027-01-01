@@ -3,7 +3,7 @@
 use crate::{Res, config::Config, config::choice};
 use sha2::{Digest, Sha256};
 use sokuvert_engine::Language;
-use sokuvert_speech::FILES;
+use sokuvert_speech::{FILES, OTHER_FILES};
 use std::io::{IsTerminal, Read, Write};
 use std::{fs, path::Path, process::Command};
 
@@ -21,6 +21,19 @@ const LARGE_SHA256: &str = "bae6e591103654ff43ef0de7d1492f6e6df1f955505f6bb2cc52
 const SPEECH: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03.tar.bz2";
 const SPEECH_SIZE: u64 = 136_396_739;
 const SPEECH_SHA256: &str = "5d02c36d7b44e886b7c8f0d8e051f8713acab96c264bb6ef9e718be39a6a2224";
+
+/// The speech model for other languages, as two files.
+const OTHER: &str = "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07";
+const OTHER_CHECKS: [(u64, &str); 2] = [
+    (
+        239_233_841,
+        "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51",
+    ),
+    (
+        315_894,
+        "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc",
+    ),
+];
 
 fn download(from: &str, to: &Path) -> Res<()> {
     // `--continue-at -` picks up a download that was interrupted.
@@ -73,11 +86,31 @@ fn fetch(from: &str, to: &Path, size: u64, sha256: &str) -> Res<()> {
     Ok(())
 }
 
+/// Downloads the speech model for other languages if subtitles and one of these languages are wanted.
+fn run_other_captions(config: &Config) -> Res<()> {
+    let folder = &config.other_speech;
+    if folder.exists() || !config.speech.exists() || config.spoken().is_empty() {
+        return Ok(());
+    }
+    println!(
+        "Downloading the speech model SenseVoice Small by FunASR (Alibaba), 229 MiB, for subtitles in Japanese and"
+    );
+    println!("Korean. Its license allows any use that names the source and the authors:");
+    println!("https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE");
+    let part = folder.with_extension("part");
+    fs::create_dir_all(&part)?;
+    for (name, (size, sha256)) in OTHER_FILES.iter().zip(OTHER_CHECKS) {
+        fetch(&format!("{OTHER}/{name}"), &part.join(name), size, sha256)?;
+    }
+    fs::rename(&part, folder)?;
+    Ok(())
+}
+
 pub fn run_captions(config: &Config) -> Res<()> {
     let model = &config.speech;
     if model.exists() {
         println!("The speech model is already there: {}", model.display());
-        return Ok(());
+        return run_other_captions(config);
     }
     println!("Downloading the speech model X-ASR, 130 MiB, which has the Apache License 2.0.");
     fs::create_dir_all(model.parent().ok_or("the path of the speech model has no folder")?)?;
@@ -100,6 +133,7 @@ pub fn run_captions(config: &Config) -> Res<()> {
     }
     fs::rename(&unpacked, model)?;
     fs::remove_file(&archive)?;
+    run_other_captions(config)?;
     println!("Done. Play something and run: sokuvert captions");
     Ok(())
 }
@@ -160,6 +194,7 @@ pub fn run_languages(codes: &[&str], into: Option<&str>) -> Res<()> {
             target.code()
         ),
     )?;
+    run_other_captions(&Config::load()?)?;
     let names: Vec<_> = languages.iter().map(|l| l.name()).collect();
     println!(
         "Done. Languages: {}. They are translated into {}.",

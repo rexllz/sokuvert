@@ -36,6 +36,7 @@ Translate between Chinese and English, offline. Other languages can be added.
   sokuvert setup captions  Download the speech model for subtitles (130 MiB)
   sokuvert setup ja ko     Add languages, here Japanese and Korean (1.3 GiB, once for all)
                            Choose from: ar de es fr hi it ja ko nl pt ru sv tr vi
+                           With subtitles set up, ja and ko also get a speech model (229 MiB)
                            --into CODE sets the language that they are translated into
   sokuvert stop            End the background program and free its memory
   sokuvert serve           Be the background program. It starts by itself when needed

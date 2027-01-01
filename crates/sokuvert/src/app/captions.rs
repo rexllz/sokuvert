@@ -3,8 +3,8 @@
 //! The bar is there only while somebody speaks. It never takes the pointer or the keyboard.
 
 use super::*;
-use crate::config::Route;
 use crate::listen::Listener;
+use sokuvert_speech::Said;
 use std::collections::VecDeque;
 
 /// The text is a little larger than in the panel, at most this wide and this many lines high.
@@ -17,6 +17,8 @@ const BOTTOM: f32 = 48.0;
 const STAY: Duration = Duration::from_secs(5);
 /// The sentence that is still spoken is translated again at most this often.
 const AGAIN: Duration = Duration::from_millis(600);
+/// The same for the large model, which needs all of the processor for a third of a second.
+const AGAIN_LARGE: Duration = Duration::from_millis(1500);
 /// More sentences than this cannot be read any more once they are late.
 const LATE: usize = 3;
 
@@ -33,25 +35,25 @@ struct Bar {
 /// A question to the translator.
 struct Asked {
     id: u64,
-    text: String,
+    said: Said,
     ended: bool,
 }
 
 pub struct Captions {
     listener: Listener,
     /// Sentences that are over and not translated yet.
-    ended: VecDeque<String>,
+    ended: VecDeque<Said>,
     /// The sentence that is still spoken.
-    open: String,
+    open: Said,
     asked: Option<Asked>,
     asked_at: Option<Instant>,
     /// Translation of the last sentence, and of the current one together with its text.
     past: String,
     live: String,
-    live_of: String,
+    live_of: Said,
     note: Option<String>,
     failed: bool,
-    greeted: bool,
+    greeting: Option<String>,
     changed: Instant,
     dirty: bool,
     bar: Option<Bar>,
@@ -62,31 +64,20 @@ fn is_worth_it(open: &str) -> bool {
     open.contains(' ') || open.chars().filter(|c| !c.is_ascii()).count() >= 3
 }
 
-/// The speech model knows only Chinese and English, whatever its words look like.
-fn route(text: &str) -> Route {
-    let from = match Language::of(text, &[]) {
-        Source::Known(Language::Chinese) => Language::Chinese,
-        _ => Language::English,
-    };
-    let (from, large) = (Source::Known(from), false);
-    let to = Language::target(from, Language::Chinese);
-    Route { from, to, large }
-}
-
 impl Captions {
-    fn new(listener: Listener) -> Self {
+    fn new(listener: Listener, greeting: String) -> Self {
         Self {
             listener,
             ended: VecDeque::new(),
-            open: String::new(),
+            open: Said::default(),
             asked: None,
             asked_at: None,
             past: String::new(),
             live: String::new(),
-            live_of: String::new(),
+            live_of: Said::default(),
             note: None,
             failed: false,
-            greeted: false,
+            greeting: Some(greeting),
             changed: Instant::now(),
             dirty: false,
             bar: None,
@@ -113,9 +104,10 @@ impl Captions {
         if let Some(error) = news.error {
             return self.fail(error);
         }
-        if news.ready && !self.greeted {
-            self.greeted = true;
-            self.note = Some("Subtitles are on. The same shortcut ends them.".into());
+        if news.ready
+            && let Some(greeting) = self.greeting.take()
+        {
+            self.note = Some(greeting);
             self.change();
         }
         self.ended.extend(news.ended);
@@ -129,7 +121,7 @@ impl Captions {
     fn settle(&mut self, translation: String) {
         self.past = translation;
         self.live.clear();
-        self.live_of.clear();
+        self.live_of = Said::default();
         self.note = None;
         self.change();
     }
@@ -137,7 +129,7 @@ impl Captions {
     /// Something else needed the translator, so the question has to be asked again.
     pub fn interrupt(&mut self) {
         if let Some(asked) = self.asked.take().filter(|a| a.ended) {
-            self.ended.push_front(asked.text);
+            self.ended.push_front(asked.said);
         }
     }
 
@@ -154,7 +146,7 @@ impl Captions {
                 None if asked.ended => self.settle(answer.text.clone()),
                 None => {
                     self.live.clone_from(&answer.text);
-                    self.live_of = asked.text;
+                    self.live_of = asked.said;
                     self.note = None;
                     self.change();
                 }
@@ -164,28 +156,37 @@ impl Captions {
     }
 
     /// Asks for the next translation. Returns when to try again.
-    fn ask(&mut self, worker: &Worker) -> Option<Instant> {
+    fn ask(&mut self, worker: &Worker, config: &Config) -> Option<Instant> {
+        let ask = |said: &Said| {
+            let route = config.route_speech(&said.text, said.language.as_deref());
+            worker.ask(said.text.clone(), route)
+        };
         while self.asked.is_none()
-            && let Some(text) = self.ended.pop_front()
+            && let Some(said) = self.ended.pop_front()
         {
-            if text == self.live_of {
+            if said == self.live_of {
                 let same = std::mem::take(&mut self.live);
                 self.settle(same);
                 continue;
             }
-            let id = worker.ask(text.clone(), route(&text));
-            self.asked = Some(Asked { id, text, ended: true });
+            let id = ask(&said);
+            self.asked = Some(Asked { id, said, ended: true });
         }
-        if self.asked.is_some() || self.open == self.live_of || !is_worth_it(&self.open) {
+        if self.asked.is_some() || self.open == self.live_of || !is_worth_it(&self.open.text) {
             return None;
         }
-        let next = self.asked_at.map(|t| t + AGAIN).filter(|&t| t > Instant::now());
+        let again = if self.open.language.is_some() {
+            AGAIN_LARGE
+        } else {
+            AGAIN
+        };
+        let next = self.asked_at.map(|t| t + again).filter(|&t| t > Instant::now());
         if next.is_none() {
-            let text = self.open.clone();
+            let said = self.open.clone();
             self.asked_at = Some(Instant::now());
             self.asked = Some(Asked {
-                id: worker.ask(text.clone(), route(&text)),
-                text,
+                id: ask(&said),
+                said,
                 ended: false,
             });
         }
@@ -259,9 +260,20 @@ impl App {
         self.resting = false;
         let mistake = self.reload().err();
         ask_theme(&self.dark);
-        match Listener::start(self.config.speech.clone(), self.config.listen_to.clone()) {
+        let config = &self.config;
+        let codes = config.spoken();
+        let ready = !codes.is_empty() && config.other_speech.exists() && config.large_model.exists();
+        let mut greeting = String::from("Subtitles are on. The same shortcut ends them.");
+        if !ready && !codes.is_empty() {
+            greeting += &format!(
+                "\nFor more than Chinese and English, run: sokuvert setup {}",
+                codes.join(" ")
+            );
+        }
+        let other = ready.then(|| (config.other_speech.clone(), codes));
+        match Listener::start(config.speech.clone(), other, config.listen_to.clone()) {
             Ok(listener) => {
-                let captions = self.captions.insert(Captions::new(listener));
+                let captions = self.captions.insert(Captions::new(listener, greeting));
                 if let Some(mistake) = mistake {
                     captions.fail(mistake.to_string());
                 }
@@ -283,7 +295,7 @@ impl App {
         let Some(c) = &mut self.captions else { return Ok(None) };
         let mut next = None;
         if !busy && !c.failed {
-            next = c.ask(&self.worker);
+            next = c.ask(&self.worker, &self.config);
         }
         if c.note.is_none() && c.past.is_empty() && c.live.is_empty() {
             return Ok(next);

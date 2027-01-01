@@ -86,7 +86,7 @@ sokuvert setup ja ko
 
 It asks which language you want to read. From then on, `Alt+T` translates Japanese and Korean into that language, and
 Chinese and English stay as fast as before. sokuvert notices by itself what language a text is in. `sokuvert help` lists
-the codes. Subtitles are still for Chinese and English only.
+the codes.
 
 ### Subtitles
 
@@ -98,6 +98,9 @@ sokuvert setup captions
 
 Press the key while a video, a game or a call is playing. A bar at the bottom of the screen shows what is said in the
 other language. sokuvert notices by itself whether somebody speaks Chinese or English. Press the key again to end it.
+
+For films in Japanese or Korean, run `sokuvert setup ja ko` as well. It then also downloads a second speech model,
+229 MiB, and the subtitles change to it and back by themselves. Other languages do not have subtitles yet.
 
 <p align="center"><img src="docs/captions.png" alt="Two lines of Chinese subtitles in a dark bar" width="640"></p>
 
@@ -114,7 +117,8 @@ something up. Two things are hard to tell apart:
 - Japanese without any kana can look like Chinese.
 
 Subtitles follow clear speech well, also with music behind it. They get names wrong, and can miss words when several
-people talk at once or it is loud. The line that is still spoken changes until the sentence is over.
+people talk at once or it is loud. The line that is still spoken changes until the sentence is over. When the language
+changes, it takes a few seconds until the subtitles follow. Songs and short calls can be missed then.
 
 ## How fast it is
 
@@ -141,7 +145,8 @@ Your numbers depend mostly on how fast the processor can read its memory.
 
 The model for other languages needs 1.4 GB of memory while it is in use, and is freed five minutes later.
 
-While subtitles are on, they keep about one processor core busy and need about 600 MB of memory.
+While subtitles are on, they keep about one processor core busy and need about 600 MB of memory. Being ready for
+Japanese and Korean adds about 270 MB. While somebody speaks one of them, it is two to three cores and 2.3 GB.
 
 ## Help and contributing
 
@@ -163,4 +168,6 @@ This project is not affiliated with rikai.
 Other languages use [Hy-MT3 1.8B](https://huggingface.co/tencent/Hy-MT3-1.8B) by Tencent, under the Apache License 2.0.
 
 Subtitles use [X-ASR](https://github.com/Gilgamesh-J/X-ASR), converted by
-[k2-fsa](https://github.com/k2-fsa/sherpa-onnx), under the Apache License 2.0.
+[k2-fsa](https://github.com/k2-fsa/sherpa-onnx), under the Apache License 2.0. Those in Japanese and Korean use
+[SenseVoice Small](https://github.com/FunAudioLLM/SenseVoice) by FunASR, Alibaba Group, also converted by k2-fsa, under the
+[FunASR Model License](https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE).

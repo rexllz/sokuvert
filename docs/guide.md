@@ -24,7 +24,7 @@ If you copy before the translation is complete, it is copied as soon as it is do
 | `sokuvert captions` | Starts subtitles for what the computer plays, or ends them. |
 | `sokuvert print [TEXT]` | Prints the translation of the text, or of the standard input. |
 | `sokuvert setup` | Downloads the model. `--accept-license` skips the question. |
-| `sokuvert setup ja ko` | Adds languages, here Japanese and Korean. The codes replace those from the last time. `--into en` sets what they are translated into and skips the question. |
+| `sokuvert setup ja ko` | Adds languages, here Japanese and Korean. The codes replace those from the last time. `--into en` sets what they are translated into and skips the question. With subtitles set up, it also downloads the speech model for Japanese and Korean. |
 | `sokuvert setup captions` | Downloads the speech model for subtitles. Needs `tar` and `bzip2`. |
 | `sokuvert stop` | Ends the background program and frees its memory. |
 | `sokuvert serve` | Is the background program. Start it yourself only to read its messages. |
@@ -42,6 +42,11 @@ last use.
 
 Subtitles need `pw-record`, which is part of PipeWire. They follow the usual sound output and do not use
 the microphone. Turn the volume down if you like, but a muted output may have nothing to listen to. Clicks go through the bar. It disappears after five seconds without speech.
+
+After `sokuvert setup ja ko`, subtitles also understand Japanese and Korean. The order of the two setup commands does not
+matter. The quick model for Chinese and English goes on listening. The second one is only asked which language it hears
+when somebody begins to speak, when the quick one is unsure, and every 30 seconds. If it is one of yours, it takes over
+from the last five seconds on, until two sentences in a row are Chinese or English.
 
 To write subtitles for another output, set `listen-to` to its name, as `pactl list short sinks` shows it.
 

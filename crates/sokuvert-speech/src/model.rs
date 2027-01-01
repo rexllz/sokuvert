@@ -1,7 +1,7 @@
 //! The speech model: a transducer in three parts. The encoder listens to the sound. The decoder looks at the last two
 //! tokens. The joiner takes both and says which token comes next, or that nothing new was said in these 40 ms.
 
-use crate::features::{BANDS, Features, RATE};
+use crate::features::{BANDS, Features, RATE, Recipe};
 use crate::{FILES, Res};
 use rten::{Model, ModelOptions, NodeId, RunOptions, ThreadPool, Value};
 use rten_tensor::{NdTensor, Tensor, prelude::*};
@@ -29,16 +29,18 @@ pub struct Token {
     pub starts: bool,
     /// The sample at which it was recognized, which is a little after it was said.
     pub at: usize,
+    /// How likely the model finds it, from 0 to 1. It can be sure and wrong.
+    pub sure: f32,
 }
 
-struct Part {
+pub(crate) struct Part {
     model: Model,
     inputs: Vec<NodeId>,
     output: NodeId,
 }
 
 impl Part {
-    fn load(file: &Path, inputs: &[&str], output: &str, prepare: bool) -> Res<Self> {
+    pub fn load(file: &Path, inputs: &[&str], output: &str, prepare: bool) -> Res<Self> {
         let wrong = |e: &dyn std::fmt::Display| format!("cannot use {}: {e}", file.display());
         let mut options = ModelOptions::with_all_ops();
         options.prepack_weights(prepare);
@@ -52,7 +54,7 @@ impl Part {
         })
     }
 
-    fn run<const N: usize>(&self, values: [Value; N], pool: &Arc<ThreadPool>) -> Res<Tensor<f32>> {
+    pub fn run<const N: usize>(&self, values: [Value; N], pool: &Arc<ThreadPool>) -> Res<Tensor<f32>> {
         let inputs = self.inputs.iter().copied().zip(values.into_iter().map(Into::into));
         let options = RunOptions::default().with_thread_pool(Some(pool.clone()));
         let mut results = self.model.run(inputs.collect(), &[self.output], Some(options))?;
@@ -96,15 +98,15 @@ fn read_tokens(list: &str) -> Res<Vec<Option<(String, bool)>>> {
 
 impl Recognizer {
     /// Loads the files named in [`FILES`] from `folder`.
-    pub fn load(folder: &Path, threads: usize) -> Res<Self> {
+    pub fn load(folder: &Path, pool: Arc<ThreadPool>) -> Res<Self> {
         let [encoder, decoder, joiner, tokens] = FILES.map(|f| folder.join(f));
         Ok(Self {
             encoder: Part::load(&encoder, &["x", "x_lens"], "encoder_out", false)?,
             decoder: Part::load(&decoder, &["y"], "decoder_out", false)?,
             joiner: Part::load(&joiner, &["encoder_out", "decoder_out"], "logit", true)?,
             tokens: read_tokens(&std::fs::read_to_string(tokens)?)?,
-            features: Features::new(),
-            pool: Arc::new(ThreadPool::with_num_threads(threads)),
+            features: Features::new(Recipe::XAsr),
+            pool,
             decoded: HashMap::new(),
         })
     }
@@ -153,6 +155,7 @@ impl Recognizer {
                             text: text.clone(),
                             starts: *starts,
                             at: (step * STEP).min(sound.len()),
+                            sure: sure(&scores[n * self.tokens.len()..][..self.tokens.len()], token),
                         });
                     }
                 }
@@ -177,7 +180,12 @@ impl Recognizer {
     }
 }
 
-fn best(scores: &[f32]) -> usize {
+/// How likely the model finds its choice, from 0 to 1.
+pub(crate) fn sure(scores: &[f32], chosen: usize) -> f32 {
+    1.0 / scores.iter().map(|s| (s - scores[chosen]).exp()).sum::<f32>()
+}
+
+pub(crate) fn best(scores: &[f32]) -> usize {
     let mut best = 0;
     for (i, s) in scores.iter().enumerate() {
         if *s > scores[best] {

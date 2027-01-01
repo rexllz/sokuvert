@@ -1,6 +1,6 @@
 //! What the model is given instead of the sound itself: how much energy is in 80 bands of pitch, every 10 ms.
 //!
-//! The recipe is the one of Kaldi with its usual settings, because the model was trained with that.
+//! The recipe is the one of Kaldi, because the models were trained with that. They differ in two settings.
 
 use std::f32::consts::TAU;
 
@@ -9,8 +9,17 @@ pub const BANDS: usize = 80;
 const HOP: usize = RATE / 100;
 const WINDOW: usize = RATE / 40;
 const FFT: usize = WINDOW.next_power_of_two();
-/// Lowest and highest pitch in hertz.
-const RANGE: (f32, f32) = (20.0, 7600.0);
+/// Lowest pitch in hertz.
+const LOWEST: f32 = 20.0;
+
+/// The settings of a model.
+#[derive(Clone, Copy)]
+pub enum Recipe {
+    /// Kaldi's own fade at both ends of each piece of sound, and pitch up to 7600 hertz.
+    XAsr,
+    /// The fade by Hamming, and pitch up to 8000 hertz.
+    SenseVoice,
+}
 
 pub struct Features {
     window: Vec<f32>,
@@ -25,18 +34,27 @@ fn mel(hertz: f32) -> f32 {
 }
 
 impl Features {
-    pub fn new() -> Self {
-        let step = (mel(RANGE.1) - mel(RANGE.0)) / (BANDS + 1) as f32;
+    pub fn new(recipe: Recipe) -> Self {
+        let highest = match recipe {
+            Recipe::XAsr => 7600.0,
+            Recipe::SenseVoice => 8000.0,
+        };
+        let fade = |i: usize| {
+            let wave = (TAU * i as f32 / (WINDOW - 1) as f32).cos();
+            match recipe {
+                Recipe::XAsr => (0.5 - 0.5 * wave).powf(0.85),
+                Recipe::SenseVoice => 0.54 - 0.46 * wave,
+            }
+        };
+        let step = (mel(highest) - mel(LOWEST)) / (BANDS + 1) as f32;
         let bands = (0..BANDS).map(|b| {
-            let middle = mel(RANGE.0) + step * (b + 1) as f32;
+            let middle = mel(LOWEST) + step * (b + 1) as f32;
             let weight = |bin: usize| 1.0 - (mel((bin * RATE) as f32 / FFT as f32) - middle).abs() / step;
             let first = (0..FFT / 2).find(|&bin| weight(bin) > 0.0).unwrap_or(0);
             (first, (first..FFT / 2).map(weight).take_while(|&w| w > 0.0).collect())
         });
         Self {
-            window: (0..WINDOW)
-                .map(|i| (0.5 - 0.5 * (TAU * i as f32 / (WINDOW - 1) as f32).cos()).powf(0.85))
-                .collect(),
+            window: (0..WINDOW).map(fade).collect(),
             turns: (0..FFT / 2)
                 .map(|i| (-TAU * i as f32 / FFT as f32).sin_cos())
                 .map(|(sin, cos)| (cos, sin))
@@ -123,7 +141,7 @@ mod tests {
             *v = ((i * i) % 97) as f32 / 97.0 - 0.5;
         }
         let input = re;
-        Features::new().transform(&mut re, &mut im);
+        Features::new(Recipe::XAsr).transform(&mut re, &mut im);
         for k in [0, 1, 7, 100, 255] {
             let (mut r, mut i) = (0.0f64, 0.0f64);
             for (n, v) in input.iter().enumerate() {
@@ -143,13 +161,18 @@ mod tests {
         let tone: Vec<f32> = (0..RATE / 2)
             .map(|i| (TAU * 1000.0 * i as f32 / RATE as f32).sin())
             .collect();
-        let rows = Features::new().rows(&tone);
+        let rows = Features::new(Recipe::XAsr).rows(&tone);
         assert_eq!(rows.len(), 50 * BANDS);
         let row = &rows[20 * BANDS..21 * BANDS];
         let top = (0..BANDS).max_by(|&a, &b| row[a].total_cmp(&row[b])).unwrap();
-        let expected = (mel(1000.0) - mel(RANGE.0)) / (mel(RANGE.1) - mel(RANGE.0)) * (BANDS + 1) as f32 - 1.0;
+        let expected = (mel(1000.0) - mel(LOWEST)) / (mel(7600.0) - mel(LOWEST)) * (BANDS + 1) as f32 - 1.0;
         assert!((top as f32 - expected).abs() <= 1.0, "{top} instead of {expected}");
-        assert!(Features::new().rows(&[]).is_empty());
-        assert!(Features::new().rows(&[0.0; 100]).iter().all(|v| v.is_finite()));
+        assert!(Features::new(Recipe::XAsr).rows(&[]).is_empty());
+        assert!(
+            Features::new(Recipe::XAsr)
+                .rows(&[0.0; 100])
+                .iter()
+                .all(|v| v.is_finite())
+        );
     }
 }

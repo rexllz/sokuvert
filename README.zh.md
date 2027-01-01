@@ -71,7 +71,7 @@ Alt+Shift+T repeat=false { spawn "sokuvert" "type"; }
 sokuvert setup ja ko
 ```
 
-它会问你想看哪种语言。之后 `Alt+T` 就会把日语和韩语译成这种语言，中英互译和以前一样快。文字是什么语言会自动判断。全部语言代码见 `sokuvert help`。字幕目前仍只支持中文和英文。
+它会问你想看哪种语言。之后 `Alt+T` 就会把日语和韩语译成这种语言，中英互译和以前一样快。文字是什么语言会自动判断。全部语言代码见 `sokuvert help`。
 
 ### 实时字幕
 
@@ -82,6 +82,8 @@ sokuvert setup captions
 ```
 
 播放视频、游戏或通话时按一下，屏幕下方就会用另一种语言显示正在说的话。说的是中文还是英文会自动识别。再按一次关闭。
+
+要看日语或韩语影片，再运行 `sokuvert setup ja ko`。它会另外下载一个 229 MiB 的语音模型，字幕会自动切换过去，也会自动切回来。其他语言暂时没有字幕。
 
 <p align="center"><img src="docs/captions.png" alt="深色字幕条里的两行中文字幕" width="640"></p>
 
@@ -94,7 +96,7 @@ sokuvert setup captions
 - 只有几个词的法语或德语看起来像英语。在 `setup` 里写上这些语言，四个词就够判断。
 - 完全没有假名的日文可能会被当成中文。
 
-说话清楚时字幕跟得上，有配乐也可以。人名容易错，几个人同时说话或声音嘈杂时会漏词。还没说完的那一行会一直变，直到这句话结束。
+说话清楚时字幕跟得上，有配乐也可以。人名容易错，几个人同时说话或声音嘈杂时会漏词。还没说完的那一行会一直变，直到这句话结束。换一种语言说话时，字幕要过几秒才跟上，这时可能漏掉歌曲和很短的喊话。
 
 ## 速度
 
@@ -120,7 +122,7 @@ sokuvert setup captions
 
 其他语言的模型使用时占 1.4 GB 内存，五分钟不用就释放。
 
-开着字幕时，大约一直占用一个处理器核心和 600 MB 内存。
+开着字幕时，大约一直占用一个处理器核心和 600 MB 内存。装了日语和韩语的语音模型后多占约 270 MB；有人说日语或韩语时，占用两到三个核心和 2.3 GB。
 
 ## 帮助和参与
 
@@ -134,4 +136,4 @@ sokuvert setup captions
 
 其他语言使用腾讯的 [Hy-MT3 1.8B](https://huggingface.co/tencent/Hy-MT3-1.8B)，采用 Apache License 2.0。
 
-字幕使用 [X-ASR](https://github.com/Gilgamesh-J/X-ASR)，由 [k2-fsa](https://github.com/k2-fsa/sherpa-onnx) 转换格式，采用 Apache License 2.0。
+字幕使用 [X-ASR](https://github.com/Gilgamesh-J/X-ASR)，由 [k2-fsa](https://github.com/k2-fsa/sherpa-onnx) 转换格式，采用 Apache License 2.0。日语和韩语字幕使用阿里巴巴 FunASR 的 [SenseVoice Small](https://github.com/FunAudioLLM/SenseVoice)，同样由 k2-fsa 转换格式，采用 [FunASR Model License](https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE)。

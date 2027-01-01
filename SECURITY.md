@@ -23,8 +23,8 @@ text is faster. `sokuvert stop` removes them. A translation you copy is offered
 to every program that can read the clipboard, and clipboard managers may store it.
 
 The program has no network code. Only `sokuvert setup` goes online: it starts
-`curl` to download the translation model from Hugging Face or the speech model
-from GitHub, each in a fixed version, and compares the SHA-256 checksum with the
+`curl` to download the translation models and the second speech model from Hugging Face,
+and the first speech model from GitHub, each in a fixed version, and compares the SHA-256 checksum with the
 one in the source code. Nothing is sent
 except the usual request.
 

@@ -2,6 +2,7 @@
 
 use crate::{Res, text::Color};
 use sokuvert_engine::{Language, Source};
+use sokuvert_speech::OTHER_LANGUAGES;
 use std::{env, path::PathBuf, time::Duration};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -53,6 +54,8 @@ pub struct Config {
     pub into: Language,
     /// The folder with the speech model for subtitles.
     pub speech: PathBuf,
+    /// The folder with the speech model for other languages.
+    pub other_speech: PathBuf,
     /// The sound output to write subtitles for, instead of the usual one.
     pub listen_to: Option<String>,
     /// The command to start instead of the panel if no model can translate the selected text.
@@ -97,6 +100,7 @@ impl Config {
             languages: Vec::new(),
             into: Language::Chinese,
             speech: folder("XDG_DATA_HOME", ".local/share")?.join("x-asr-zh-en"),
+            other_speech: folder("XDG_DATA_HOME", ".local/share")?.join("sense-voice"),
             listen_to: None,
             other: None,
         })
@@ -112,6 +116,26 @@ impl Config {
             }
         }
         Ok(config)
+    }
+
+    /// The codes of the chosen languages that subtitles can be made for, besides Chinese and English.
+    pub fn spoken(&self) -> Vec<String> {
+        let codes = self.languages.iter().map(|l| l.code());
+        codes
+            .filter(|c| OTHER_LANGUAGES.contains(c))
+            .map(String::from)
+            .collect()
+    }
+
+    /// How to translate something that was said. `language` is its code if it is neither Chinese nor English.
+    pub fn route_speech(&self, text: &str, language: Option<&str>) -> Route {
+        let other = language.and_then(Language::from_code);
+        let from = Source::Known(other.unwrap_or(match Language::of(text, &[]) {
+            Source::Known(Language::Chinese) => Language::Chinese,
+            _ => Language::English, // The quick speech model knows only these two, whatever its words look like.
+        }));
+        let (to, large) = (Language::target(from, self.into), other.is_some());
+        Route { from, to, large }
     }
 
     /// How to translate `text`, or why it is not possible.
@@ -219,6 +243,22 @@ mod tests {
         assert_eq!(route(&c, "この店はどこですか", true, true), Ok((English, true)));
         assert_eq!(route(&c, "Où est ce magasin ?", true, true), Ok((English, true)));
         assert_eq!(route(&c, "Where is this shop?", true, true), Ok((Chinese, false)));
+    }
+
+    #[test]
+    fn speech_goes_to_the_model_that_knows_it() {
+        let mut c = Config::standard().unwrap();
+        c.read("languages = fr ja").unwrap();
+        assert_eq!(c.spoken(), ["ja"]);
+        use Language::*;
+        for (text, language, to, large) in [
+            ("了解。", Some("ja"), Chinese, true),
+            ("了解。", None, English, false),
+            ("Je ne sais pas du tout ce que tu veux dire.", None, Chinese, false),
+        ] {
+            let r = c.route_speech(text, language);
+            assert_eq!((r.to, r.large), (to, large), "{text}");
+        }
     }
 
     #[test]

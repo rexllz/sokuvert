@@ -3,7 +3,7 @@
 use crate::Res;
 use rustix::event::{EventfdFlags, PollFd, PollFlags, Timespec, eventfd, poll};
 use rustix::fd::{AsFd, BorrowedFd, OwnedFd};
-use sokuvert_speech::{RATE, Recognizer, Speech};
+use sokuvert_speech::{Ears, RATE, Said};
 use std::io::Read;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -25,9 +25,9 @@ pub struct News {
     /// The model is loaded and the sound arrives.
     pub ready: bool,
     /// Sentences that are over, since the last look.
-    pub ended: Vec<String>,
+    pub ended: Vec<Said>,
     /// The current sentence so far.
-    pub open: String,
+    pub open: Said,
     pub error: Option<String>,
 }
 
@@ -48,8 +48,9 @@ impl Shared {
 pub struct Listener(Arc<Shared>);
 
 impl Listener {
-    /// Listens to what `output` plays, or to the usual output of the desktop.
-    pub fn start(model: PathBuf, output: Option<String>) -> Res<Self> {
+    /// Listens to what `output` plays, or to the usual output of the desktop. `other` is the folder with the model for
+    /// some more languages, and their codes.
+    pub fn start(model: PathBuf, other: Option<(PathBuf, Vec<String>)>, output: Option<String>) -> Res<Self> {
         let shared = Arc::new(Shared {
             news: Mutex::default(),
             bell: eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK)?,
@@ -57,7 +58,7 @@ impl Listener {
         });
         let theirs = shared.clone();
         std::thread::Builder::new().name("listener".into()).spawn(move || {
-            if let Err(e) = listen(&model, output.as_deref(), &theirs) {
+            if let Err(e) = listen(&model, other, output.as_deref(), &theirs) {
                 theirs.update(|n| n.error = Some(e.to_string()));
             }
         })?;
@@ -138,15 +139,16 @@ impl Drop for Recorder {
     }
 }
 
-fn listen(model: &Path, output: Option<&str>, shared: &Shared) -> Res<()> {
+fn listen(model: &Path, other: Option<(PathBuf, Vec<String>)>, output: Option<&str>, shared: &Shared) -> Res<()> {
     if !model.exists() {
         return Err("The speech model is missing. Run: sokuvert setup captions".into());
     }
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get().div_ceil(2).min(THREADS));
-    let mut recognizer = Recognizer::load(model, threads)?;
-    let (mut recorder, mut speech) = (Recorder::start(output)?, Speech::default());
+    let other = other.as_ref().map(|(folder, codes)| (folder.as_path(), codes.clone()));
+    let mut ears = Ears::load(model, other, threads)?;
+    let mut recorder = Recorder::start(output)?;
     shared.update(|n| n.ready = true);
-    let (mut bytes, mut before) = (Vec::new(), String::new());
+    let (mut bytes, mut before) = (Vec::new(), Said::default());
     while !shared.stop.load(SeqCst) {
         let silent = !recorder.read(&mut bytes)?;
         if silent {
@@ -161,7 +163,7 @@ fn listen(model: &Path, output: Option<&str>, shared: &Shared) -> Res<()> {
             .map(|b| f32::from_ne_bytes([b[0], b[1], b[2], b[3]]))
             .collect();
         bytes.drain(..whole);
-        let heard = speech.go_on(&sound, |s| recognizer.hear(s))?;
+        let heard = ears.go_on(&sound)?;
         if !heard.ended.is_empty() || heard.open != before {
             before.clone_from(&heard.open);
             shared.update(|n| {
