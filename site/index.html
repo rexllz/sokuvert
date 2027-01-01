@@ -7,11 +7,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f4f1ea">
   <meta name="description" content="A fast offline translator for Linux. Select text in any program and read it in your language next to the pointer, or show live subtitles.">
-  <title>sokuvert · Select text and see the translation</title>
+  <title>sokuvert · Offline translation and live subtitles for Linux</title>
   <link rel="canonical" href="https://rexllz.github.io/sokuvert/">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://rexllz.github.io/sokuvert/">
-  <meta property="og:title" content="sokuvert · Select text and see the translation">
+  <meta property="og:title" content="sokuvert · Offline translation and live subtitles for Linux">
   <meta property="og:description" content="A fast offline translator for Linux. Select text in any program and read it in your language next to the pointer, or show live subtitles.">
   <meta property="og:image" content="https://rexllz.github.io/sokuvert/preview.png">
   <meta property="og:image:width" content="1280">
@@ -39,20 +39,10 @@
 </header>
 <main id="main">
   <div class="hero">
-    <h1><mark>Select text.</mark><br>See the translation.</h1>
-    <p>An offline translator for Linux. Select text in any program, and the translation appears next to your pointer. No graphics card, no account, ready after one command.</p>
+    <h1>Offline translation and live subtitles for Linux</h1>
+    <p class="slogan"><mark>Select text.</mark> See the translation.</p>
+    <p>Select text in any program, and the translation appears next to your pointer. No graphics card, no account, ready after one command.</p>
     <div class="actions"><a class="button" href="#install">Install</a><a href="https://github.com/rexllz/sokuvert/blob/main/docs/guide.md">Read the guide</a></div>
-  </div>
-
-  <div class="facts">
-    <a href="#speed"><b>Fast</b><strong>0.11 s</strong><span>for a whole sentence, on the processor alone</span></a>
-    <a href="#offline"><b>Offline</b><strong>0 uploads</strong><span>Text, sound and translations stay on your computer</span></a>
-    <a href="#quality"><b>Accurate</b><strong>Tencent Hy‑MT3</strong><span>A model of 2026 made only for translating, with 1.8 billion parameters</span></a>
-    <a href="#languages"><b>Many languages</b><strong>reads 60+</strong><span>noticed by itself, and translates into 14 of them</span></a>
-    <a href="#subtitles"><b>Live subtitles</b><strong>hears 4</strong><span>Chinese, English, Japanese and Korean, in your language while people speak</span></a>
-    <a href="#ready"><b>Ready to use</b><strong>1 command</strong><span>gets the model and knows your language</span></a>
-    <a href="#keys"><b>Your keys</b><strong>none taken</strong><span>You choose them, and it says if one is in use</span></a>
-    <a href="#ready"><b>Small</b><strong>3.2 MB</strong><span>to download, and 573 MiB for the model. Waiting takes about 7 MB of memory</span></a>
   </div>
 
   <figure class="demo">
@@ -60,36 +50,8 @@
     <figcaption>Real speed. These are the pictures the program drew, each at its measured time. Ryzen 9 9955HX, no graphics card used.</figcaption>
   </figure>
 
-  <section id="speed">
-    <h2>Fast: there before your hand has left the keyboard</h2>
-    <p>The first words of a short text appear 17 milliseconds after the shortcut. Complete translations take:</p>
-    <dl class="times">
-      <div><dt>a word</dt><dd>16 ms</dd></div>
-      <div><dt>a sentence, 13 words</dt><dd>0.11 s</dd></div>
-      <div><dt>a paragraph, 71 words</dt><dd>0.67 s</dd></div>
-      <div><dt>a page, 290 words</dt><dd>0.93 s</dd></div>
-    </dl>
-    <div class="cards four">
-      <div><h3>An engine for one model</h3><p>Written in Rust from scratch, without a general framework. It has its own code for AVX-512, AVX-VNNI and AVX2 and picks the fastest by itself.</p></div>
-      <div><h3>Typing costs only the change</h3><p>Text that stayed the same is not read again. The last translation helps to guess the next words, and a wrong guess never changes the result.</p></div>
-      <div><h3>Long texts go eight at a time</h3><p>2,300 words take about 4 seconds, and the first ones still appear at once.</p></div>
-      <div><h3>Quick even from a standstill</h3><p>If the program is not running yet, the first words take 0.13 seconds. It does not have to start with your computer.</p></div>
-    </div>
-    <p class="soft">Measured on a laptop with a Ryzen 9 9955HX, English into Chinese. <a href="https://github.com/rexllz/sokuvert#how-fast-it-is">Older processors</a> need somewhat longer, and <code>sokuvert bench</code> measures yours.</p>
-  </section>
-
-  <section id="offline">
-    <h2>Offline: what you select is nobody else's business</h2>
-    <p>Contracts, mail and private messages are safe to select. It works on a plane, without a connection and in closed networks.</p>
-    <div class="cards">
-      <div><h3>No network code inside</h3><p>Only <code>sokuvert setup</code> starts curl to download the models, and checks them with SHA-256.</p></div>
-      <div><h3>No account, no statistics</h3><p>Nothing to sign up for and no limit to hit. Texts are not written to the disk or to a log.</p></div>
-      <div><h3>It looks away when it should</h3><p>What a password manager marks as secret is not read. Subtitles hear what the computer plays, never the microphone.</p></div>
-    </div>
-  </section>
-
   <section id="quality">
-    <h2>Accurate: documentation, mail and contracts read well</h2>
+    <h2>Real output: mail, a contract, documentation and news</h2>
     <p>The model is Hy-MT3, which Tencent trained for translating. This is what sokuvert really wrote, without any change:</p>
     <div class="out">
       <div><i>Mail</i><span lang="de">Könnten Sie mir bitte bis Freitag Bescheid geben, ob der Termin für Sie passt?</span><b>Could you please let me know by Friday whether the appointment works for you?</b></div>
@@ -101,8 +63,47 @@
     <p class="soft">We also tried 210 directions with 840 public test sentences. None came out empty or cut off, and only two French ones came back almost unchanged. Names, slang, idioms and special terms from games or trades can still be wrong. Check anything that matters. This project is not affiliated with Tencent.</p>
   </section>
 
+  <div class="facts">
+    <a href="#speed"><b>Speed</b><strong>0.11 s</strong><span>for a whole sentence, on the processor alone</span></a>
+    <a href="#offline"><b>Network</b><strong>0 uploads</strong><span>Text, sound and translations stay on your computer</span></a>
+    <a href="#quality"><b>Model</b><strong>Tencent Hy‑MT3</strong><span>A model of 2026 made only for translating, with 1.8 billion parameters</span></a>
+    <a href="#languages"><b>Languages</b><strong>reads 60+</strong><span>noticed by itself, and translates into 14 of them</span></a>
+    <a href="#subtitles"><b>Subtitles</b><strong>hears 4</strong><span>Chinese, English, Japanese and Korean, in your language while people speak</span></a>
+    <a href="#ready"><b>Setup</b><strong>1 command</strong><span>gets the model and knows your language</span></a>
+    <a href="#keys"><b>Keys</b><strong>none taken</strong><span>You choose them, and it says if one is in use</span></a>
+    <a href="#ready"><b>Size</b><strong>3.2 MB</strong><span>to download, and 573 MiB for the model. Waiting takes about 7 MB of memory</span></a>
+  </div>
+
+  <section id="speed">
+    <h2>A sentence takes 0.11 seconds</h2>
+    <p>The first words of a short text appear 17 milliseconds after the shortcut. Complete translations take:</p>
+    <dl class="times">
+      <div><dt>a word</dt><dd>16 ms</dd></div>
+      <div><dt>a sentence, 13 words</dt><dd>0.11 s</dd></div>
+      <div><dt>a paragraph, 71 words</dt><dd>0.67 s</dd></div>
+      <div><dt>a page, 290 words</dt><dd>0.93 s</dd></div>
+    </dl>
+    <div class="cards">
+      <div><h3>An engine for one model</h3><p>Written in Rust from scratch, without a general framework. It has its own code for AVX-512, AVX-VNNI and AVX2 and picks the fastest by itself.</p></div>
+      <div><h3>Typing costs only the change</h3><p>Text that stayed the same is not read again. The last translation helps to guess the next words, and a wrong guess never changes the result.</p></div>
+      <div><h3>Long texts go eight at a time</h3><p>2,300 words take about 4 seconds, and the first ones still appear at once.</p></div>
+      <div><h3>Quick even from a standstill</h3><p>If the program is not running yet, the first words take 0.13 seconds. It does not have to start with your computer.</p></div>
+    </div>
+    <p class="soft">Measured on a laptop with a Ryzen 9 9955HX, English into Chinese. <a href="https://github.com/rexllz/sokuvert#how-fast-it-is">Older processors</a> need somewhat longer, and <code>sokuvert bench</code> measures yours.</p>
+  </section>
+
+  <section id="offline">
+    <h2>Everything is translated on your computer</h2>
+    <p>Contracts, mail and private messages are safe to select. It works on a plane, without a connection and in closed networks.</p>
+    <div class="cards">
+      <div><h3>No network code inside</h3><p>Only <code>sokuvert setup</code> starts curl to download the models, and checks them with SHA-256.</p></div>
+      <div><h3>No account, no statistics</h3><p>Nothing to sign up for and no limit to hit. Texts are not written to the disk or to a log.</p></div>
+      <div><h3>Secrets and the microphone are left alone</h3><p>What a password manager marks as secret is not read. Subtitles hear what the computer plays, never the microphone.</p></div>
+    </div>
+  </section>
+
   <section id="languages">
-    <h2>Many languages: it reads more than 60, and you never say which</h2>
+    <h2>It reads more than 60 languages, without being told which</h2>
     <p>You choose your language once. Everything else becomes yours, and yours becomes English or any other you like. These 19 all ask the same, and nobody told it the language. All came out like this or nearly so, except that the German one became “the next station”:</p>
     <div class="result">Where is the nearest station?</div>
     <ul class="wall">
@@ -131,7 +132,7 @@
   </section>
 
   <section id="ready">
-    <h2>Ready to use: one command prepares everything</h2>
+    <h2>One command sets it up</h2>
     <pre><code>$ sokuvert setup
 <span class="dim">Ready. Everything is translated into English, and English into Chinese.</span>
 $ sokuvert print "Où est la gare la plus proche ?"
@@ -186,7 +187,7 @@ $ sokuvert set shortcut-captions Alt+Y</code></pre>
   </section>
 
   <section id="details">
-    <h2>Details you notice when you use it</h2>
+    <h2>Other features</h2>
     <div class="cards">
       <div><h3>Copy before it is done</h3><p>Click early, and the translation is copied the moment it is complete.</p></div>
       <div><h3>Broken lines are joined</h3><p>Sentences that a terminal or a mail broke into lines are put together first. Lists and paragraphs stay.</p></div>
