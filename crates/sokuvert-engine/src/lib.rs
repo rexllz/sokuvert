@@ -173,7 +173,7 @@ impl Translator {
         mut write: impl FnMut(&str) -> ControlFlow<()>,
     ) -> Res<Report> {
         let start = Instant::now();
-        let text = text.trim();
+        let text = &pieces::unwrapped(text.trim());
         let pieces = pieces::cut(text);
         let mut report = Report {
             complete: true,

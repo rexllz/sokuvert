@@ -67,6 +67,36 @@ pub fn cut(text: &str) -> Vec<Range<usize>> {
     pieces
 }
 
+/// Shorter lines are more likely a list or a poem than text that was broken to fit a terminal or a mail.
+const WRAPPED: usize = 30;
+
+/// Joins lines that were only broken to fit some width, because the model translates every line by itself.
+///
+/// The next line has to go on with a small letter in the middle of a sentence. Scripts without small letters stay as they
+/// are.
+pub fn unwrapped(text: &str) -> String {
+    let mut joined = String::with_capacity(text.len());
+    let mut last = "";
+    for line in text.lines() {
+        let (end, start) = (last.trim_end(), line.trim_start());
+        let goes_on = start.starts_with(char::is_lowercase)
+            && end.ends_with(|c: char| c.is_alphanumeric() || matches!(c, ',' | ')' | '"' | '\'' | '’' | '”'))
+            && last.chars().count() >= WRAPPED;
+        if goes_on {
+            joined.truncate(joined.trim_end().len());
+            joined.push(' ');
+            joined += start;
+        } else {
+            if !joined.is_empty() {
+                joined.push('\n');
+            }
+            joined += line;
+        }
+        last = line;
+    }
+    joined
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -110,5 +140,34 @@ mod tests {
     fn cuts_even_without_any_gap() {
         assert_eq!(check(&"x".repeat(5000)).concat().len(), 5000);
         assert_eq!(check(&"字".repeat(5000)).concat().chars().count(), 5000);
+    }
+
+    #[test]
+    fn joins_only_lines_that_were_broken_to_fit() {
+        for (text, joined) in [
+            (
+                "Lanterns cost less oil, and the ferry waits for you\n  if you ring the bell twice.\nFixed: the map.",
+                "Lanterns cost less oil, and the ferry waits for you if you ring the bell twice.\nFixed: the map.",
+            ),
+            (
+                "Die Tür zum alten Hafen bleibt jetzt nachts,\r\nauch im Winter, offen.",
+                "Die Tür zum alten Hafen bleibt jetzt nachts, auch im Winter, offen.",
+            ),
+            ("apples\nbread\nmilk", "apples\nbread\nmilk"),
+            (
+                "The first sentence is complete here.\nthe second one is not.",
+                "The first sentence is complete here.\nthe second one is not.",
+            ),
+            (
+                "A paragraph without any stop at its end\n\nand another one",
+                "A paragraph without any stop at its end\n\nand another one",
+            ),
+            (
+                "这是一个很长很长很长很长很长很长很长很长很长很长很长很长很长的\n句子",
+                "这是一个很长很长很长很长很长很长很长很长很长很长很长很长很长的\n句子",
+            ),
+        ] {
+            assert_eq!(unwrapped(text), joined);
+        }
     }
 }
