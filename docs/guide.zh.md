@@ -28,6 +28,8 @@
 | `sokuvert setup captions` | 下载字幕用的两个语音模型，需要 `tar` 和 `bzip2`。 |
 | `sokuvert language` | 显示你的语言，以及所有可选的语言。 |
 | `sokuvert language zh` | 以后都译成中文，中文译成英语。再写一个代码可以替换英语。 |
+| `sokuvert set` | 显示所有[设置](#设置)和含义。 |
+| `sokuvert set captions-end-minutes 30` | 更改一项设置。值写 `default` 就恢复默认。 |
 | `sokuvert status` | 显示装好了什么，以及这个桌面能不能显示小窗。 |
 | `sokuvert bench` | 测量这台电脑翻译有多快，大约十秒。 |
 | `sokuvert stop` | 结束后台程序，释放内存。 |
@@ -37,9 +39,13 @@
 
 第一次使用时会启动一个程序，把模型留在内存里，约占 470 MB。15 分钟不用就自动退出。如果剪贴板里还是它提供的译文，就只释放模型，等你复制了别的内容再退出。
 
+不需要开机自启。隔了一段时间再用时，第一次只会慢大约十分之一秒。
+
 ## 实时字幕
 
-字幕需要 PipeWire 自带的 `pw-record`。当前声音输出里的所有声音它都能听到，不管来自哪个程序，但不会用麦克风。音量可以调小，但静音后可能就听不到了。点击会穿过字幕条，五秒没人说话就自动消失。
+字幕需要 PipeWire 自带的 `pw-record`。当前声音输出里的所有声音它都能听到，不管来自哪个程序，但不会用麦克风。音量可以调小，但静音后可能就听不到了。点击会穿过字幕条，五秒没人说话就自动消失，有人说话时再出现。
+
+字幕会一直听，直到你再按一次快捷键，或者连续 15 分钟完全没有声音。音乐也算声音。这两个时间可以用 `sokuvert set captions-hide-seconds` 和 `sokuvert set captions-end-minutes` 更改。
 
 字幕有两个语音模型。平时由中英文的快速模型来听。只有刚开始有人说话、快速模型没把握时，以及每隔 30 秒，才会问第二个模型这是什么语言。如果是日语或韩语，就由它接手，并从最近五秒重新听起，直到连续两句是中文或英文。
 
@@ -47,7 +53,7 @@
 
 ## 设置
 
-设置都是可选的，写在 `~/.config/sokuvert/config`，下次打开小窗时生效。
+设置都是可选的。`sokuvert set 名称 值` 立即生效，只有 `listen-to` 要等下次打开字幕。也可以写进 `~/.config/sokuvert/config`，它优先于命令，下次打开小窗时生效。
 
 ```ini
 # dark 深色，light 浅色，auto 跟随桌面
@@ -60,6 +66,9 @@ muted = #928374
 accent = #a9b665
 # 多少分钟不用后退出
 keep-minutes = 15
+# 多少秒没人说话就隐藏字幕，多少分钟完全没有声音就结束字幕
+captions-hide-seconds = 5
+captions-end-minutes = 15
 # 使用的处理器核心数，默认是四分之三
 threads = 6
 # 你的语言，以及你的语言译成什么。优先于 `sokuvert language`
@@ -81,4 +90,4 @@ model = /data/models/hy-mt3-1.8b-2bit.gguf
 | “The speech model is missing.” | 运行 `sokuvert setup captions`。 |
 | “The model is missing.” | 运行 `sokuvert setup`。 |
 | 小窗一打开就关掉 | 给快捷键加上 `repeat=false`，或你的桌面里同样作用的选项。 |
-| 很短的法语或德语译得很差 | 在设置里写上 `languages = fr de`。 |
+| 很短的法语或德语译得很差 | 运行 `sokuvert set languages fr de`。 |

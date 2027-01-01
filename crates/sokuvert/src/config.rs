@@ -34,6 +34,9 @@ pub struct Config {
     pub font_size: f32,
     /// How long the model stays in memory after the last use.
     pub keep: Duration,
+    /// How long subtitles stay when nothing new is said, and how long they listen when nothing is to be heard.
+    pub captions_hide: Duration,
+    pub captions_end: Duration,
     pub threads: Option<usize>,
     pub model: PathBuf,
     /// Languages with Latin letters that the reader meets often. They are recognized in shorter texts.
@@ -49,7 +52,7 @@ pub struct Config {
 }
 
 /// A folder from the XDG rules: the variable if it is set to a full path, otherwise the usual place at home.
-fn folder(variable: &str, usual: &str) -> Res<PathBuf> {
+pub fn folder(variable: &str, usual: &str) -> Res<PathBuf> {
     if let Some(path) = env::var_os(variable).map(PathBuf::from).filter(|p| p.is_absolute()) {
         return Ok(path.join("sokuvert"));
     }
@@ -115,12 +118,14 @@ fn color(text: &str) -> Option<Color> {
 }
 
 impl Config {
-    fn standard() -> Res<Self> {
+    pub fn standard() -> Res<Self> {
         Ok(Self {
             colors: [None; 4],
             dark: None,
             font_size: 15.0,
             keep: Duration::from_secs(15 * 60),
+            captions_hide: Duration::from_secs(5),
+            captions_end: Duration::from_secs(15 * 60),
             threads: None,
             model: folder("XDG_DATA_HOME", ".local/share")?.join("hy-mt3-1.8b-2bit.gguf"),
             languages: Vec::new(),
@@ -133,7 +138,11 @@ impl Config {
 
     pub fn load() -> Res<Self> {
         let mut config = Self::standard()?;
-        for file in [choice()?, folder("XDG_CONFIG_HOME", ".config")?.join("config")] {
+        for file in [
+            choice()?,
+            crate::settings::file()?,
+            folder("XDG_CONFIG_HOME", ".config")?.join("config"),
+        ] {
             match std::fs::read_to_string(&file) {
                 Ok(text) => config.read(&text).map_err(|e| format!("{}: {e}", file.display()))?,
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -189,6 +198,8 @@ impl Config {
                 }
                 "font-size" => self.font_size = number(8.0, 40.0)?,
                 "keep-minutes" => self.keep = Duration::from_secs_f32(number(0.0, 100_000.0)? * 60.0),
+                "captions-hide-seconds" => self.captions_hide = Duration::from_secs_f32(number(1.0, 3600.0)?),
+                "captions-end-minutes" => self.captions_end = Duration::from_secs_f32(number(1.0, 100_000.0)? * 60.0),
                 "threads" => self.threads = Some(number(1.0, 256.0)? as usize),
                 "model" => self.model = PathBuf::from(value),
                 "listen-to" => self.listen_to = Some(value.into()).filter(|v: &String| !v.is_empty()),
@@ -201,6 +212,43 @@ impl Config {
             }
         }
         Ok(())
+    }
+
+    /// Whether `name` can have this value.
+    pub fn check(name: &str, value: &str) -> Res<()> {
+        let wrong = || format!("{name} cannot be: {value}. See: sokuvert set");
+        if value.trim().is_empty() || value.contains(char::is_control) {
+            return Err(wrong().into());
+        }
+        Self::standard()?
+            .read(&format!("{name} = {value}"))
+            .map_err(|_| wrong().into())
+    }
+
+    /// The value of a setting as it is written in the file, or a remark in brackets if there is none.
+    pub fn value(&self, name: &str) -> String {
+        let minutes = |d: Duration| (d.as_secs_f32() / 60.0).to_string();
+        let color = |i: usize| match self.colors[i] {
+            Some(Color(c)) => c.iter().fold("#".into(), |all, part| format!("{all}{part:02x}")),
+            None => "(from the theme)".into(),
+        };
+        match name {
+            "background" => color(0),
+            "text" => color(1),
+            "muted" => color(2),
+            "accent" => color(3),
+            "theme" => self.dark.map_or("auto", |d| if d { "dark" } else { "light" }).into(),
+            "font-size" => self.font_size.to_string(),
+            "keep-minutes" => minutes(self.keep),
+            "captions-hide-seconds" => self.captions_hide.as_secs_f32().to_string(),
+            "captions-end-minutes" => minutes(self.captions_end),
+            "threads" => self.threads.map_or("(three quarters of all)".into(), |n| n.to_string()),
+            "model" => self.model.display().to_string(),
+            "listen-to" => self.listen_to.clone().unwrap_or("(the usual one)".into()),
+            "languages" if self.languages.is_empty() => "(none)".into(),
+            "languages" => self.languages.iter().map(|l| l.code()).collect::<Vec<_>>().join(" "),
+            _ => String::new(),
+        }
     }
 
     /// The colors to use. `dark` is what the desktop prefers.

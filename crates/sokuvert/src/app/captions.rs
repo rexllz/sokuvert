@@ -13,8 +13,6 @@ const WIDEST: f32 = 900.0;
 const LINES: usize = 4;
 /// Distance to the bottom of the screen.
 const BOTTOM: f32 = 48.0;
-/// How long a text stays when nothing new is said.
-const STAY: Duration = Duration::from_secs(5);
 /// The sentence that is still spoken is translated again at most this often.
 const AGAIN: Duration = Duration::from_millis(600);
 /// More sentences than this cannot be read any more once they are late.
@@ -279,16 +277,27 @@ impl App {
     /// Does what is due for the subtitles, and returns when to look again.
     pub fn tick_captions(&mut self) -> Res<Option<Instant>> {
         // The panel goes first. It was asked for by hand.
+        let Some(c) = &self.captions else { return Ok(None) };
+        let (last, now) = (c.listener.last_sound(), Instant::now());
+        let silent = last + self.config.captions_end;
+        if now >= silent && self.view.is_none() {
+            // The silence counts as time without use, so the background program does not wait for the same time again.
+            let used = self.used.max(last);
+            self.toggle_captions();
+            self.used = used;
+            return Ok(None);
+        }
+        let silent = Some(silent).filter(|t| *t > now);
         let busy = self.view.as_ref().is_some_and(|v| v.asked != 0 && !v.answer.done);
         let Some(c) = &mut self.captions else { return Ok(None) };
-        let mut next = None;
+        let mut next = silent;
         if !busy && !c.failed {
-            next = c.ask(&self.worker, &self.config);
+            next = next.into_iter().chain(c.ask(&self.worker, &self.config)).min();
         }
         if c.note.is_none() && c.past.is_empty() && c.live.is_empty() {
             return Ok(next);
         }
-        let end = c.changed + STAY;
+        let end = c.changed + self.config.captions_hide;
         if Instant::now() >= end {
             if c.failed {
                 self.toggle_captions();

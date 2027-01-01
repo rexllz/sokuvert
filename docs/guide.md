@@ -28,6 +28,8 @@ If you copy before the translation is complete, it is copied as soon as it is do
 | `sokuvert setup captions` | Downloads the two speech models for subtitles. Needs `tar` and `bzip2`. |
 | `sokuvert language` | Shows your language, and all that you can choose. |
 | `sokuvert language de` | Translates everything into German from now on, and German into English. A second code replaces English. |
+| `sokuvert set` | Shows all [settings](#settings) and what they mean. |
+| `sokuvert set captions-end-minutes 30` | Changes a setting. With `default` as the value, it goes back. |
 | `sokuvert status` | Shows what is set up, and whether this desktop can show the panel. |
 | `sokuvert bench` | Measures how fast this computer translates. Takes about ten seconds. |
 | `sokuvert stop` | Ends the background program and frees its memory. |
@@ -39,10 +41,15 @@ The first use starts a program that keeps the model in memory, about 470 MB. It
 ends by itself after 15 minutes without use. If the clipboard still holds a
 translation from it, it only frees the model and ends once you copy something else.
 
+It does not have to start when you log in. The first use after a pause takes about a tenth of a second longer.
+
 ## Subtitles
 
 Subtitles need `pw-record`, which is part of PipeWire. They hear everything that the usual sound output plays,
-from any program, and do not use the microphone. Turn the volume down if you like, but a muted output may have nothing to listen to. Clicks go through the bar. It disappears after five seconds without speech.
+from any program, and do not use the microphone. Turn the volume down if you like, but a muted output may have nothing to listen to. Clicks go through the bar. It disappears after five seconds without speech, and comes back when somebody speaks.
+
+The subtitles go on listening until you press the shortcut again, or until nothing at all was to be heard for 15 minutes.
+Music counts as sound. `sokuvert set captions-hide-seconds` and `sokuvert set captions-end-minutes` change these times.
 
 There are two speech models. The quick one for Chinese and English goes on listening. The second one, for Japanese and
 Korean, is only asked which language it hears when somebody begins to speak, when the quick one is unsure, and every 30
@@ -53,8 +60,9 @@ To write subtitles for another output, set `listen-to` to its name, as `pactl li
 
 ## Settings
 
-All settings are optional and go into `~/.config/sokuvert/config`. A change
-counts from the next time the panel opens.
+All settings are optional. `sokuvert set NAME VALUE` changes one at once, except `listen-to`, which counts from the next start
+of the subtitles. You can also write them into `~/.config/sokuvert/config`, which counts more than the command. A change
+there counts from the next time the panel opens.
 
 ```ini
 # dark, light, or auto to follow the desktop
@@ -67,6 +75,9 @@ muted = #928374
 accent = #a9b665
 # Minutes until an unused background program ends
 keep-minutes = 15
+# Seconds without speech until the subtitles hide, and minutes without any sound until they end
+captions-hide-seconds = 5
+captions-end-minutes = 15
 # Processor cores to use. The default is three quarters of them.
 threads = 6
 # Your language, and the one that it is translated into. This goes before `sokuvert language`.
@@ -88,4 +99,4 @@ model = /data/models/hy-mt3-1.8b-2bit.gguf
 | "The speech model is missing." | Run `sokuvert setup captions`. |
 | "The model is missing." | Run `sokuvert setup`. |
 | The panel opens and closes at once | Add `repeat=false` to the shortcut, or what your compositor calls it. |
-| A short French or German text comes out badly | Write `languages = fr de` into the settings. |
+| A short French or German text comes out badly | Run `sokuvert set languages fr de`. |

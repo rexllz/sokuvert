@@ -17,6 +17,7 @@ problems [privately](SECURITY.md).
 | `crates/sokuvert/src/field.rs` | Editing in the typing field |
 | `crates/sokuvert/src/worker.rs` | The thread that translates |
 | `crates/sokuvert/src/setup.rs` | The download of the models |
+| `crates/sokuvert/src/settings.rs` | The command `sokuvert set` |
 | `crates/sokuvert/src/bench.rs` | The speed test behind `sokuvert bench` |
 | `crates/sokuvert-speech` | Recognizes speech and its language for the subtitles |
 | `crates/desktop-test` | Operates the installed program in a real desktop session, for the hosted checks |

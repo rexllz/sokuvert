@@ -65,6 +65,7 @@ pub enum Order {
     Selection = b's',
     Type = b't',
     Captions = b'c',
+    Settings = b'r',
     Stop = b'q',
 }
 
@@ -309,6 +310,15 @@ impl App {
     }
 
     fn order(&mut self, order: u8, token: String) {
+        if order == b'r' {
+            // Without the model in memory, the next use reads them anyway.
+            if !self.resting
+                && let Err(e) = self.reload()
+            {
+                eprintln!("sokuvert: {e}");
+            }
+            return;
+        }
         self.used = Instant::now();
         self.token = token;
         let open = self.view.as_ref().is_some_and(|v| v.until.is_none());

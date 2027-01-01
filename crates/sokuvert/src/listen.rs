@@ -10,13 +10,15 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// New sound is looked at this often.
 const STEP: usize = RATE * 2 / 5;
 const SAMPLE: usize = size_of::<f32>();
 /// Nothing arrives while no program plays anything. After this long it counts as silence, which ends a sentence.
 const NO_SOUND: Duration = Duration::from_millis(500);
+/// Anything quieter than this (-80 dB) is silence, for example from a player that is paused.
+const FAINT: f32 = 1e-4;
 /// More threads make it only a little faster, and a game needs them too.
 const THREADS: usize = 4;
 
@@ -35,6 +37,8 @@ struct Shared {
     news: Mutex<News>,
     bell: OwnedFd,
     stop: AtomicBool,
+    /// When something was last to be heard. Nobody is told, because it changes all the time.
+    sound: Mutex<Instant>,
 }
 
 impl Shared {
@@ -55,6 +59,7 @@ impl Listener {
             news: Mutex::default(),
             bell: eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK)?,
             stop: AtomicBool::new(false),
+            sound: Mutex::new(Instant::now()),
         });
         let theirs = shared.clone();
         std::thread::Builder::new().name("listener".into()).spawn(move || {
@@ -68,6 +73,11 @@ impl Listener {
     /// Becomes readable when there are news.
     pub fn bell(&self) -> BorrowedFd<'_> {
         self.0.bell.as_fd()
+    }
+
+    /// When the computer last played anything, or when this began to listen.
+    pub fn last_sound(&self) -> Instant {
+        *self.0.sound.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub fn news(&self) -> News {
@@ -162,6 +172,9 @@ fn listen(model: &Path, other: Option<PathBuf>, output: Option<&str>, shared: &S
             .map(|b| f32::from_ne_bytes([b[0], b[1], b[2], b[3]]))
             .collect();
         bytes.drain(..whole);
+        if sound.iter().any(|s| s.abs() > FAINT) {
+            *shared.sound.lock().unwrap_or_else(PoisonError::into_inner) = Instant::now();
+        }
         let heard = ears.go_on(&sound)?;
         if !heard.ended.is_empty() || heard.open != before {
             before.clone_from(&heard.open);

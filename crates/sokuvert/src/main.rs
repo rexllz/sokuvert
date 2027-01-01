@@ -5,6 +5,7 @@ mod bench;
 mod config;
 mod field;
 mod listen;
+mod settings;
 mod setup;
 mod text;
 mod worker;
@@ -39,6 +40,9 @@ Translate between many languages, offline.
   sokuvert language           Show your language, and all there are
   sokuvert language de        Translate everything into German, and German into English
   sokuvert language de fr     Translate everything into German, and German into French
+
+  sokuvert set                Show all settings
+  sokuvert set NAME VALUE     Change one, for example: sokuvert set captions-end-minutes 30
 
   sokuvert status             Show what is set up and whether this desktop works
   sokuvert bench              Measure how fast this computer translates
@@ -206,6 +210,13 @@ fn run() -> Res<()> {
             println!("{}", setup::direction(&Config::load()?));
             Ok(())
         }
+        ["set"] => settings::show(),
+        ["set", name, words @ ..] if !words.is_empty() => {
+            settings::set(name, words)?;
+            // A program that runs already takes it over at once.
+            send(Order::Settings).map(|_| ())
+        }
+        ["set", name] => Err(format!("give a value: sokuvert set {name} VALUE").into()),
         ["status"] => status(),
         ["bench"] => bench::run(&Config::load()?),
         ["stop"] => send(Order::Stop).map(|_| ()),

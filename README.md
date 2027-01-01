@@ -109,7 +109,7 @@ sokuvert setup captions
 
 Press the key while a video, a game or a call is playing. A bar at the bottom of the screen shows what is said, in your
 language. sokuvert notices by itself whether somebody speaks Chinese, English, Japanese or Korean. Press the key again to
-end it. Other languages do not have subtitles yet.
+end it, or let it end by itself after 15 minutes without any sound. Other languages do not have subtitles yet.
 
 <p align="center"><img src="docs/captions.png" alt="Two lines of Chinese subtitles in a dark bar" width="640"></p>
 
