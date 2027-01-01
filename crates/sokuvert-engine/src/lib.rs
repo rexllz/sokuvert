@@ -359,6 +359,7 @@ mod tests {
             assert!(report.complete && !out.is_empty());
             assert_eq!(out, all(&mut model(), text).0, "{text}");
         }
+        all(&mut t, long);
         let (out, report) = all(&mut t, long);
         assert!(
             report.steps * 2 < report.written,

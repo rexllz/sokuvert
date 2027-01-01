@@ -489,7 +489,7 @@ mod x86 {
                         rest,
                     ];
                     let scale = _mm512_cvtepi8_epi32(_mm_loadu_si128(w.add(3072 + j * ROWS).cast()));
-                    for i in 0..N {
+                    for (i, sum) in sum.iter_mut().enumerate() {
                         let at = i * x.columns + b * BLOCK + j * 16;
                         let q = x.values.as_ptr().add(at).cast::<i32>();
                         let all = *x.sums16.get_unchecked(at / 16);
@@ -498,7 +498,7 @@ mod x86 {
                             let q = _mm512_set1_epi32(q.add(k).read_unaligned());
                             part = _mm512_dpbusd_epi32(part, four, q);
                         }
-                        sum[i] = _mm512_add_epi32(sum[i], _mm512_mullo_epi32(part, scale));
+                        *sum = _mm512_add_epi32(*sum, _mm512_mullo_epi32(part, scale));
                     }
                 }
                 let scale = _mm512_loadu_ps(w.add(3328).cast());

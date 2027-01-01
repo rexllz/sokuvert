@@ -13,6 +13,10 @@ publish = false
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
 
+[workspace.lints.clippy]
+# Loops over pieces of a fixed size read better this way, and compile to the same code.
+chunks_exact_to_as_chunks = "allow"
+
 [profile.release]
 lto = "fat"
 codegen-units = 1
