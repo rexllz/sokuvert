@@ -2,7 +2,7 @@
 
 use crate::cpu::Level;
 use crate::gguf::{Format, Gguf, Tensor};
-use crate::matrix::{Buffer, Inputs, Kind, Matrix, Plan, Store, read_six, read_six_at};
+use crate::matrix::{Buffer, Inputs, Matrix, Plan, Store, read_six, read_six_at};
 use crate::team::Team;
 use crate::{Res, math};
 use memmap2::{Mmap, UncheckedAdvice};
@@ -156,7 +156,7 @@ impl Model {
             return Err("the model has an unsupported last layer".into());
         }
         // With small weights, reading all words would take half of the time.
-        let rough = layers.iter().any(|l| l.query.kind() == Kind::Groups);
+        let rough = layers.iter().any(|l| l.query.has_many());
         let choose = if rough { plan.add_rough(words) } else { plan.add(words)? };
         let even = |a: &Matrix, b: &Matrix| a.kind() == b.kind();
         if !layers

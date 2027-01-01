@@ -20,6 +20,8 @@ pub enum Format {
     Q8,
     /// Three of every four weights are plus or minus one, the fourth is zero. 1.3 bits per weight.
     Ternary,
+    /// Every weight is -3, -1, 1 or 3, and 512 of them share a scale. 2 bits per weight.
+    Two,
     Unknown(u32),
 }
 
@@ -34,6 +36,7 @@ impl Format {
             Self::Q4K if columns.is_multiple_of(BLOCK) => Some(columns / BLOCK * 144),
             Self::Q6K if columns.is_multiple_of(BLOCK) => Some(columns / BLOCK * 210),
             Self::Ternary if columns.is_multiple_of(BLOCK) => Some(columns / BLOCK * 42),
+            Self::Two if columns.is_multiple_of(2 * BLOCK) => Some(columns / 512 * 130),
             Self::Q8 if columns.is_multiple_of(BLOCK) => Some(columns / 32 * 34),
             _ => None,
         }
@@ -144,6 +147,7 @@ impl<'a> Gguf<'a> {
                 14 => Format::Q6K,
                 8 => Format::Q8,
                 44 => Format::Ternary,
+                45 => Format::Two,
                 other => Format::Unknown(other),
             };
             found.push((name, sizes, format, r.size()?));

@@ -7,10 +7,11 @@ use sokuvert_speech::{FILES, OTHER_FILES};
 use std::io::Read;
 use std::{fs, path::Path, process::Command};
 
-/// Hy-MT3 with 1.25 bits per weight, from the group at Tencent that made this version.
-const MODEL: &str = "https://huggingface.co/AngelSlim/Hy-MT3-1.8B-1.25bit-GGUF/resolve/469fb4f878f01d88f600eefc38de71b4f527ebca/Hy-MT3-1.8B-1.25bit.gguf";
-const SIZE: u64 = 461_860_960;
-const SHA256: &str = "ee49647762285b7febad4cfa91b00ad0dcce08de7adc4e4645acb2740cf326cf";
+/// Hy-MT3 with 2 bits per weight, from the group at Tencent that made this version. The one with 1.25 bits is a quarter
+/// smaller, but gets many idioms and technical terms wrong that this one knows.
+const MODEL: &str = "https://huggingface.co/AngelSlim/Hy-MT3-1.8B-2bit-GGUF/resolve/b00d5c27b158c101a77a6757063df303c844895c/Hy-MT3-1.8B-2bit.gguf";
+const SIZE: u64 = 600_535_168;
+const SHA256: &str = "e31af55485fc56411d18b6616388579bc3dc6f7b88be3c0f68d1ca6fbdf24c88";
 
 /// The speech model comes as one archive from the project that converted it.
 const SPEECH: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-x-asr-zipformer-transducer-zh-en-punct-int8-2026-06-03.tar.bz2";
@@ -160,7 +161,7 @@ pub fn run() -> Res<()> {
     let config = Config::load()?;
     let model = &config.model;
     if !model.exists() {
-        println!("Downloading the translation model Hy-MT3 by Tencent, 440 MiB, which has the Apache License 2.0.");
+        println!("Downloading the translation model Hy-MT3 by Tencent, 573 MiB, which has the Apache License 2.0.");
         fs::create_dir_all(model.parent().ok_or("the path of the model has no folder")?)?;
         let part = model.with_extension("part");
         fetch(MODEL, &part, SIZE, SHA256)?;

@@ -4,7 +4,7 @@
 //! same columns of all sixteen and no sums across a register are needed. The weights themselves stay exactly as they
 //! are in the file: 4, 6 or 8 bits, with the same scales.
 //!
-//! Ternary weights come in groups of four, which have only 32 forms. So the weights of a group are looked up with a
+//! With 2 bits and with ternary weights it is 32 rows. Ternary weights come in groups of four, which have only 32 forms. So the weights of a group are looked up with a
 //! number of 5 bits, and then multiplied like all others.
 
 use crate::cpu::{Level, at_level};
@@ -30,6 +30,8 @@ const TRIPLES: usize = GROUPS / 3;
 const REST: usize = 5;
 /// Forms of a group.
 const FORMS: usize = 32;
+/// 2 bits: weights, moved to 0..=3, and one scale per row. A register holds sixteen columns of sixteen rows.
+const TWO: usize = 2 * 16 * 64 + 2 * MANY;
 /// Most vectors that are multiplied with a ternary panel at once. Their sums fill half of the wide registers.
 const TOGETHER: usize = 8;
 
@@ -197,6 +199,7 @@ enum Width {
     Six,
     Eight,
     Ternary,
+    Two,
 }
 
 /// Where a matrix lies in the common store.
@@ -211,14 +214,19 @@ impl Matrix {
     /// What its inputs have to be.
     pub fn kind(&self) -> Kind {
         match self.width {
-            Width::Four | Width::Six => Kind::Coarse,
+            Width::Four | Width::Six | Width::Two => Kind::Coarse,
             Width::Eight => Kind::Fine,
             Width::Ternary => Kind::Groups,
         }
     }
 
+    /// Whether its weights are small, so that a panel has more rows.
+    pub fn has_many(&self) -> bool {
+        matches!(self.width, Width::Ternary | Width::Two)
+    }
+
     fn panel_rows(&self) -> usize {
-        if self.width == Width::Ternary { MANY } else { ROWS }
+        if self.has_many() { MANY } else { ROWS }
     }
 
     /// The last panel can have rows that the file does not. They give zero.
@@ -233,6 +241,7 @@ impl Matrix {
                 Width::Six => SIX,
                 Width::Eight => EIGHT,
                 Width::Ternary => TERNARY,
+                Width::Two => TWO,
             }
     }
 }
@@ -255,6 +264,7 @@ impl Plan {
             Format::Q6K => Width::Six,
             Format::Q8 => Width::Eight,
             Format::Ternary => Width::Ternary,
+            Format::Two => Width::Two,
             _ => return Err("a weight matrix has an unsupported format".into()),
         };
         let m = Matrix {
@@ -327,6 +337,11 @@ impl Store {
                         weave_ternary(from, to, r);
                     }
                 }
+                Width::Two => {
+                    for (from, to) in row.chunks_exact(130).zip(out.chunks_exact_mut(2 * TWO)) {
+                        weave_two(from, to, r);
+                    }
+                }
             }
         }
     }
@@ -349,14 +364,19 @@ impl Store {
         let bytes = m.panel_bytes();
         let weights = |panel: usize| &self.map[m.at + panel * bytes..][..bytes];
         let groups = |most: usize| (0..count).step_by(most).map(move |i| (i, (count - i).min(most)));
-        if m.width == Width::Ternary {
+        if m.has_many() {
             for (i, n) in groups(TOGETHER) {
                 // SAFETY: nobody writes to `x` now.
                 let x = unsafe { Part::of(x, i, n) };
                 for panel in panels.clone() {
                     let mut sums = [[0f32; MANY]; TOGETHER];
                     // SAFETY: the level belongs to this processor, and both hold `blocks` blocks.
-                    unsafe { ternary(level, weights(panel), &x, n, &mut sums) };
+                    unsafe {
+                        match m.width {
+                            Width::Two => two(level, weights(panel), &x, n, &mut sums),
+                            _ => ternary(level, weights(panel), &x, n, &mut sums),
+                        }
+                    };
                     sums.iter()
                         .enumerate()
                         .take(n)
@@ -426,12 +446,44 @@ unsafe fn ternary(level: Level, weights: &[u8], x: &Part, n: usize, sums: &mut [
         },
         // SAFETY: as above.
         #[cfg(target_arch = "x86_64")]
-        Level::Avx2 => unsafe {
+        Level::AvxVnni | Level::Avx2 => unsafe {
             x86::ternary_medium(weights, x, n, sums);
         },
         Level::Portable => {
             ternary_plain(weights, x, n, sums);
         }
+    }
+}
+
+/// # Safety
+/// As for `ternary`.
+unsafe fn two(level: Level, weights: &[u8], x: &Part, n: usize, sums: &mut [[f32; MANY]; TOGETHER]) {
+    #[cfg(target_arch = "x86_64")]
+    macro_rules! for_count {
+        ($kernel:ident) => {
+            match n {
+                8 => x86::$kernel::<8>(weights, x, sums),
+                7 => x86::$kernel::<7>(weights, x, sums),
+                6 => x86::$kernel::<6>(weights, x, sums),
+                5 => x86::$kernel::<5>(weights, x, sums),
+                4 => x86::$kernel::<4>(weights, x, sums),
+                3 => x86::$kernel::<3>(weights, x, sums),
+                2 => x86::$kernel::<2>(weights, x, sums),
+                _ => x86::$kernel::<1>(weights, x, sums),
+            }
+        };
+    }
+    match level {
+        // SAFETY: the level implies the processor features, and both hold `blocks` blocks.
+        #[cfg(target_arch = "x86_64")]
+        Level::Avx512 => unsafe { for_count!(two_wide) },
+        // SAFETY: as above.
+        #[cfg(target_arch = "x86_64")]
+        Level::AvxVnni => unsafe { for_count!(two_vnni) },
+        // SAFETY: as above.
+        #[cfg(target_arch = "x86_64")]
+        Level::Avx2 => unsafe { for_count!(two_medium) },
+        Level::Portable => two_plain(weights, x, n, sums),
     }
 }
 
@@ -455,18 +507,18 @@ unsafe fn binary(level: Level, width: Width, weights: &[u8], x: &Part, n: usize,
                 (Width::Eight, 3) => x86::eight_wide::<3>(weights, x, sums),
                 (Width::Eight, 2) => x86::eight_wide::<2>(weights, x, sums),
                 (Width::Eight, _) => x86::eight_wide::<1>(weights, x, sums),
-                (Width::Ternary, _) => unreachable!(),
+                (Width::Ternary | Width::Two, _) => unreachable!(),
             }
         },
         // SAFETY: as above.
         #[cfg(target_arch = "x86_64")]
-        Level::Avx2 => unsafe {
+        Level::AvxVnni | Level::Avx2 => unsafe {
             for (i, sums) in sums.iter_mut().enumerate().take(n) {
                 match width {
                     Width::Four => x86::four_medium(weights, x, i, sums),
                     Width::Six => x86::six_medium(weights, x, i, sums),
                     Width::Eight => x86::eight_medium(weights, x, i, sums),
-                    Width::Ternary => unreachable!(),
+                    Width::Ternary | Width::Two => unreachable!(),
                 }
             }
         },
@@ -476,7 +528,7 @@ unsafe fn binary(level: Level, width: Width, weights: &[u8], x: &Part, n: usize,
                     Width::Four => four_plain(weights, x, i, sums),
                     Width::Six => six_plain(weights, x, i, sums),
                     Width::Eight => eight_plain(weights, x, i, sums),
-                    Width::Ternary => unreachable!(),
+                    Width::Ternary | Width::Two => unreachable!(),
                 }
             }
         }
@@ -653,6 +705,38 @@ fn weave_ternary(from: &[u8], to: &mut [u8], r: usize) {
     to[(TRIPLES * MANY + r) * 2..][..2].copy_from_slice(&from[40..42]);
 }
 
+/// A byte of the file holds four columns. They become the lowest bits of four bytes, and the next columns the bits above.
+fn weave_two(from: &[u8], to: &mut [u8], r: usize) {
+    for (half, to) in from[2..].chunks_exact(BLOCK / 4).zip(to.chunks_exact_mut(TWO)) {
+        for (j, four) in half.chunks_exact(4).enumerate() {
+            let at = (j * MANY + r) * 4;
+            for (k, out) in to[at..at + 4].iter_mut().enumerate() {
+                *out = (0..4).fold(0, |all, part| all | (four[part] >> (2 * k) & 3) << (2 * part));
+            }
+        }
+        to[TWO - 2 * MANY + 2 * r..][..2].copy_from_slice(&from[..2]);
+    }
+}
+
+fn two_plain(weights: &[u8], x: &Part, n: usize, out: &mut [[f32; MANY]; TOGETHER]) {
+    for (b, w) in weights.chunks_exact(TWO).enumerate() {
+        for (i, out) in out.iter_mut().enumerate().take(n) {
+            let at = i * x.columns + b * BLOCK;
+            let all: i32 = x.sums32[at / 32..][..BLOCK / 32].iter().sum();
+            for (r, out) in out.iter_mut().enumerate() {
+                let mut sum = 0i32;
+                for (c, &q) in x.values[at..at + BLOCK].iter().enumerate() {
+                    let byte = w[(c / 16 * MANY + r) * 4 + c % 4];
+                    sum += i32::from(byte >> (c / 4 % 4 * 2) & 3) * i32::from(q);
+                }
+                let scale = &w[TWO - 2 * MANY + 2 * r..];
+                let value = (2 * sum - 3 * all) as f32;
+                *out += value * half(u16::from_le_bytes([scale[0], scale[1]])) * x.scales[at / 32];
+            }
+        }
+    }
+}
+
 /// The four weights of each form as bytes, one more than they are, because one side of a product has to be positive.
 const WEIGHTS: [i32; FORMS] = {
     let mut all = [0; FORMS];
@@ -780,8 +864,154 @@ fn eight_plain(weights: &[u8], x: &Part, i: usize, out: &mut [f32; ROWS]) {
 
 #[cfg(target_arch = "x86_64")]
 mod x86 {
-    use super::{BLOCK, EIGHT, FOUR, GROUPS, MANY, Open, Part, REST, ROWS, SIX, TERNARY, TOGETHER, TRIPLES, WEIGHTS};
+    use super::{
+        BLOCK, EIGHT, FOUR, GROUPS, MANY, Open, Part, REST, ROWS, SIX, TERNARY, TOGETHER, TRIPLES, TWO, WEIGHTS,
+    };
     use std::arch::x86_64::*;
+
+    /// # Safety
+    /// Needs these processor features, whole blocks in `weights`, and as many columns in each of the `N` vectors.
+    #[target_feature(enable = "avx512f,avx512bw,avx512vl,avx512dq,avx512vnni")]
+    pub unsafe fn two_wide<const N: usize>(weights: &[u8], x: &Part, out: &mut [[f32; MANY]; TOGETHER]) {
+        assert!(x.values.len() >= N * x.columns && N * x.columns >= weights.len() / TWO * BLOCK);
+        let low = _mm512_set1_epi8(3);
+        // Each addition has to wait for the one before it, so a few vectors need more than one sum each.
+        let chains = if N <= 3 { 4 } else { 1 };
+        let mut total = [[_mm512_setzero_ps(); 2]; N];
+        for (b, w) in weights.chunks_exact(TWO).enumerate() {
+            let w = w.as_ptr();
+            // SAFETY: every read stays inside the block `w` or inside block `b` of one of the vectors.
+            unsafe {
+                let inputs: [*const i32; N] =
+                    std::array::from_fn(|i| x.values.as_ptr().add(i * x.columns + b * BLOCK).cast());
+                let scales = w.add(TWO - 2 * MANY).cast::<__m256i>();
+                let all: [__m512i; N] = std::array::from_fn(|i| {
+                    let at = (i * x.columns + b * BLOCK) / 32;
+                    _mm512_set1_epi32(-3 * x.sums32[at..at + BLOCK / 32].iter().sum::<i32>())
+                });
+                let mut sum = [[[_mm512_setzero_si512(); 4]; 2]; N];
+                for j in 0..16 {
+                    for half in 0..2 {
+                        let pack = _mm512_loadu_si512(w.add((j * 2 + half) * 64).cast());
+                        let parts = [
+                            _mm512_and_si512(pack, low),
+                            _mm512_and_si512(_mm512_srli_epi16::<2>(pack), low),
+                            _mm512_and_si512(_mm512_srli_epi16::<4>(pack), low),
+                            _mm512_and_si512(_mm512_srli_epi16::<6>(pack), low),
+                        ];
+                        for i in 0..N {
+                            for (k, part) in parts.into_iter().enumerate() {
+                                let q = _mm512_set1_epi32(inputs[i].add(j * 4 + k).read_unaligned());
+                                let sum = &mut sum[i][half][k % chains];
+                                *sum = _mm512_dpbusd_epi32(*sum, part, q);
+                            }
+                        }
+                    }
+                }
+                for i in 0..N {
+                    let input = _mm512_set1_ps(*x.scales.get_unchecked((i * x.columns + b * BLOCK) / 32));
+                    for half in 0..2 {
+                        let s = sum[i][half];
+                        let s = _mm512_add_epi32(_mm512_add_epi32(s[0], s[1]), _mm512_add_epi32(s[2], s[3]));
+                        let value = _mm512_cvtepi32_ps(_mm512_add_epi32(_mm512_slli_epi32::<1>(s), all[i]));
+                        let scale = _mm512_cvtph_ps(_mm256_loadu_si256(scales.add(half)));
+                        let value = _mm512_mul_ps(_mm512_mul_ps(value, scale), input);
+                        total[i][half] = _mm512_add_ps(total[i][half], value);
+                    }
+                }
+            }
+        }
+        for (out, total) in out.iter_mut().zip(total) {
+            for (out, total) in out.chunks_exact_mut(16).zip(total) {
+                // SAFETY: `out` is a chunk of sixteen numbers.
+                unsafe { _mm512_storeu_ps(out.as_mut_ptr(), total) };
+            }
+        }
+    }
+
+    /// The same for registers of half the size. `$add` adds the products of four columns to a sum, and `$widen` makes
+    /// sums of 32 bits of what it gives after `$most` registers.
+    macro_rules! two_half {
+        ($name:ident, $features:literal, $most:literal, $add:expr, $widen:expr) => {
+            /// # Safety
+            /// Needs these processor features, whole blocks in `weights`, and as many columns in each of the `N` vectors.
+            #[target_feature(enable = $features)]
+            pub unsafe fn $name<const N: usize>(weights: &[u8], x: &Part, out: &mut [[f32; MANY]; TOGETHER]) {
+                assert!(x.values.len() >= N * x.columns && N * x.columns >= weights.len() / TWO * BLOCK);
+                let low = _mm256_set1_epi8(3);
+                let chains = if N <= 2 { 4 } else { 1 };
+                let mut total = [[_mm256_setzero_ps(); 4]; N];
+                for (b, w) in weights.chunks_exact(TWO).enumerate() {
+                    let w = w.as_ptr();
+                    // SAFETY: every read stays inside the block `w` or inside block `b` of one of the vectors.
+                    unsafe {
+                        let inputs: [*const i32; N] =
+                            std::array::from_fn(|i| x.values.as_ptr().add(i * x.columns + b * BLOCK).cast());
+                        let scales = w.add(TWO - 2 * MANY).cast::<__m128i>();
+                        let all: [__m256i; N] = std::array::from_fn(|i| {
+                            let at = (i * x.columns + b * BLOCK) / 32;
+                            _mm256_set1_epi32(-3 * x.sums32[at..at + BLOCK / 32].iter().sum::<i32>())
+                        });
+                        for eight in 0..4 {
+                            let mut sum = [_mm256_setzero_si256(); N];
+                            for first in (0..16).step_by($most) {
+                                let mut some = [[_mm256_setzero_si256(); 4]; N];
+                                for j in first..first + $most {
+                                    let pack = _mm256_loadu_si256(w.add(j * 128 + eight * 32).cast());
+                                    let parts = [
+                                        _mm256_and_si256(pack, low),
+                                        _mm256_and_si256(_mm256_srli_epi16::<2>(pack), low),
+                                        _mm256_and_si256(_mm256_srli_epi16::<4>(pack), low),
+                                        _mm256_and_si256(_mm256_srli_epi16::<6>(pack), low),
+                                    ];
+                                    for i in 0..N {
+                                        for (k, part) in parts.into_iter().enumerate() {
+                                            let q = _mm256_set1_epi32(inputs[i].add(j * 4 + k).read_unaligned());
+                                            let some = &mut some[i][k % chains];
+                                            *some = $add(*some, part, q);
+                                        }
+                                    }
+                                }
+                                for (sum, some) in sum.iter_mut().zip(some) {
+                                    for some in some.into_iter().take(chains) {
+                                        *sum = _mm256_add_epi32(*sum, $widen(some));
+                                    }
+                                }
+                            }
+                            let scale = _mm256_cvtph_ps(_mm_loadu_si128(scales.add(eight)));
+                            for i in 0..N {
+                                let input = _mm256_set1_ps(*x.scales.get_unchecked((i * x.columns + b * BLOCK) / 32));
+                                let value = _mm256_add_epi32(_mm256_slli_epi32::<1>(sum[i]), all[i]);
+                                let value = _mm256_mul_ps(_mm256_mul_ps(_mm256_cvtepi32_ps(value), scale), input);
+                                total[i][eight] = _mm256_add_ps(total[i][eight], value);
+                            }
+                        }
+                    }
+                }
+                for (out, total) in out.iter_mut().zip(total) {
+                    for (out, total) in out.chunks_exact_mut(8).zip(total) {
+                        // SAFETY: `out` is a chunk of eight numbers.
+                        unsafe { _mm256_storeu_ps(out.as_mut_ptr(), total) };
+                    }
+                }
+            }
+        };
+    }
+    two_half!(
+        two_vnni,
+        "avx2,fma,f16c,avxvnni",
+        16,
+        |sum, part, q| _mm256_dpbusd_avx_epi32(sum, part, q),
+        |sum| sum
+    );
+    // 8 registers with four parts of two products of at most 3 * 127 stay below 32,768.
+    two_half!(
+        two_medium,
+        "avx2,fma,f16c",
+        8,
+        |sum, part, q| _mm256_add_epi16(sum, _mm256_maddubs_epi16(part, q)),
+        |sum| _mm256_madd_epi16(sum, _mm256_set1_epi16(1))
+    );
 
     /// # Safety
     /// Needs these processor features, whole blocks in `weights`, and as many columns in each of the `N` vectors.
@@ -1271,6 +1501,7 @@ pub mod tests {
             Format::Q4K => (144, 0..4),
             Format::Q6K => (210, 208..210),
             Format::Ternary => (42, 40..42),
+            Format::Two => (130, 0..2),
             _ => (34, 0..2),
         };
         let mut data: Vec<u8> = (0..rows * format.row_bytes(columns).unwrap())
@@ -1314,6 +1545,15 @@ pub mod tests {
         out
     }
 
+    fn read_two(row: &[u8]) -> Vec<f32> {
+        row.chunks_exact(130)
+            .flat_map(|b| {
+                let scale = half(u16::from_le_bytes([b[0], b[1]]));
+                (0..512).map(move |c| scale * (f32::from(b[2 + c / 4] >> (c % 4 * 2) & 3) * 2.0 - 3.0))
+            })
+            .collect()
+    }
+
     /// What `Matrix::kind` says about this format.
     fn kind(format: Format) -> Kind {
         match format {
@@ -1347,11 +1587,14 @@ pub mod tests {
     #[test]
     fn products_are_right_and_the_same_for_every_processor_and_batch() {
         let mut noise = Noise(7);
-        let (rows, columns, count) = (64, 768, 15);
-        for format in [Format::Q4K, Format::Q6K, Format::Q8, Format::Ternary] {
+        let (rows, columns, count) = (64, 1024, 15);
+        for format in [Format::Q4K, Format::Q6K, Format::Q8, Format::Ternary, Format::Two] {
             let mut data = random(format, rows, columns, &mut noise);
             if format == Format::Q8 {
                 data[2..34].fill(0x80); // The largest products.
+            }
+            if format == Format::Two {
+                data[2..130].fill(0xff);
             }
             let t = Tensor {
                 format,
@@ -1364,7 +1607,8 @@ pub mod tests {
             let m = plan.add(&t).unwrap();
             let store = plan.store().unwrap();
             (0..m.panels()).for_each(|p| unsafe { store.weave(&m, p, &t) });
-            let x: Vec<f32> = (0..count * columns).map(|_| noise.float() * 3.0).collect();
+            let mut x: Vec<f32> = (0..count * columns).map(|_| noise.float() * 3.0).collect();
+            x[..columns].fill(3.0); // The largest sums.
             let mut results = Vec::new();
             for level in Level::available() {
                 let inputs = Inputs::new(count, columns, true);
@@ -1395,6 +1639,7 @@ pub mod tests {
                     Format::Q4K => w = read_four(row),
                     Format::Q6K => read_six(row, &mut w),
                     Format::Ternary => w = read_ternary(row),
+                    Format::Two => w = read_two(row),
                     _ => w = read_eight(row),
                 }
                 let size: f32 = w.iter().map(|w| w * w).sum::<f32>().sqrt() * (columns as f32).sqrt();
@@ -1413,10 +1658,11 @@ pub mod tests {
     #[test]
     fn missing_rows_of_the_last_panel_give_zero() {
         let mut noise = Noise(3);
-        for format in [Format::Q4K, Format::Q6K, Format::Q8, Format::Ternary] {
-            let rows = if format == Format::Ternary { MANY } else { ROWS } + 2;
-            let data = random(format, rows, 256, &mut noise);
-            let columns = 256;
+        for format in [Format::Q4K, Format::Q6K, Format::Q8, Format::Ternary, Format::Two] {
+            let many = matches!(format, Format::Ternary | Format::Two);
+            let rows = if many { MANY } else { ROWS } + 2;
+            let columns = 512;
+            let data = random(format, rows, columns, &mut noise);
             let t = Tensor {
                 format,
                 columns,
@@ -1429,8 +1675,8 @@ pub mod tests {
             let store = plan.store().unwrap();
             (0..2).for_each(|p| unsafe { store.weave(&m, p, &t) });
             for level in Level::available() {
-                let x = Inputs::new(1, 256, true);
-                unsafe { x.set(level, 0, &[1.5; 256], kind(format)) };
+                let x = Inputs::new(1, columns, true);
+                unsafe { x.set(level, 0, &[1.5; 512], kind(format)) };
                 let done = |_, _, r: &[f32]| assert!(r[2..].iter().all(|&r| r == 0.0) && r[0] != 0.0);
                 unsafe { store.multiply(level, &m, 1..2, &x, 1, done) };
             }

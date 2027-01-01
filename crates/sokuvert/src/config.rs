@@ -122,7 +122,7 @@ impl Config {
             font_size: 15.0,
             keep: Duration::from_secs(15 * 60),
             threads: None,
-            model: folder("XDG_DATA_HOME", ".local/share")?.join("hy-mt3-1.8b-1.25bit.gguf"),
+            model: folder("XDG_DATA_HOME", ".local/share")?.join("hy-mt3-1.8b-2bit.gguf"),
             languages: Vec::new(),
             into: readers(usual(), None),
             speech: folder("XDG_DATA_HOME", ".local/share")?.join("x-asr-zh-en"),

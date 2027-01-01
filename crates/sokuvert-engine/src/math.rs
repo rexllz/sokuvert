@@ -121,7 +121,7 @@ pub fn store_half(level: Level, x: &[f32], out: &mut [u16]) {
     match level {
         // SAFETY: the level implies the features, and both sides have the same length.
         #[cfg(target_arch = "x86_64")]
-        Level::Avx512 | Level::Avx2 if x.len().is_multiple_of(8) => unsafe { x86::store_half(x, out) },
+        Level::Avx512 | Level::AvxVnni | Level::Avx2 if x.len().is_multiple_of(8) => unsafe { x86::store_half(x, out) },
         _ => x.iter().zip(out).for_each(|(&x, out)| *out = to_half(x)),
     }
 }
@@ -135,7 +135,7 @@ pub fn scores(level: Level, query: &[f32], keys: &[u16], scale: f32, out: &mut [
         Level::Avx512 => unsafe { x86::scores_wide(query, keys, scale, out) },
         // SAFETY: as above.
         #[cfg(target_arch = "x86_64")]
-        Level::Avx2 => unsafe { x86::scores_medium(query, keys, scale, out) },
+        Level::AvxVnni | Level::Avx2 => unsafe { x86::scores_medium(query, keys, scale, out) },
         Level::Portable => {
             for (key, out) in keys.chunks_exact(query.len()).zip(out) {
                 *out = query.iter().zip(key).map(|(q, &k)| q * half(k)).sum::<f32>() * scale;
@@ -153,7 +153,7 @@ pub fn mix(level: Level, weights: &[f32], values: &[u16], out: &mut [f32]) {
         Level::Avx512 => unsafe { x86::mix_wide(weights, values, out) },
         // SAFETY: as above.
         #[cfg(target_arch = "x86_64")]
-        Level::Avx2 => unsafe { x86::mix_medium(weights, values, out) },
+        Level::AvxVnni | Level::Avx2 => unsafe { x86::mix_medium(weights, values, out) },
         Level::Portable => {
             for (value, weight) in values.chunks_exact(out.len()).zip(weights) {
                 out.iter_mut().zip(value).for_each(|(out, &v)| *out += half(v) * weight);

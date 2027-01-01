@@ -527,7 +527,7 @@ mod tests {
             (
                 "저는 내일 친구와 함께 영화를 보러 갈 거예요.",
                 Chinese,
-                "我明天要和朋友一起去看电影。",
+                "我明天会和朋友一起去看电影。",
             ),
             (
                 "¿Dónde está la estación de tren más cercana?",
@@ -537,7 +537,7 @@ mod tests {
             (
                 "この門は夜明けまで開かない。",
                 English,
-                "This gate will not open until dawn.",
+                "This gate does not open until dawn.",
             ),
         ] {
             let mut out = String::new();

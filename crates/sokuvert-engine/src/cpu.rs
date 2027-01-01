@@ -4,6 +4,9 @@
 pub enum Level {
     #[cfg(target_arch = "x86_64")]
     Avx512,
+    /// AVX2 with the sums of products of AVX-512 VNNI, as in Intel processors since 2021 that lack AVX-512.
+    #[cfg(target_arch = "x86_64")]
+    AvxVnni,
     #[cfg(target_arch = "x86_64")]
     Avx2,
     Portable,
@@ -25,6 +28,9 @@ impl Level {
                 && is_x86_feature_detected!("avx512vnni")
             {
                 all.push(Self::Avx512);
+            }
+            if avx2 && is_x86_feature_detected!("avxvnni") {
+                all.push(Self::AvxVnni);
             }
             if avx2 {
                 all.push(Self::Avx2);
@@ -62,7 +68,7 @@ macro_rules! at_level {
                 )
             },
             #[cfg(target_arch = "x86_64")]
-            crate::cpu::Level::Avx2 => unsafe {
+            crate::cpu::Level::AvxVnni | crate::cpu::Level::Avx2 => unsafe {
                 medium(
                     #[inline(always)]
                     || $body,
