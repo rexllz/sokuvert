@@ -2,7 +2,8 @@
 
 use crate::{Res, config::Config};
 use sha2::{Digest, Sha256};
-use std::{fs, io::Read, path::Path, process::Command};
+use std::io::{IsTerminal, Read, Write};
+use std::{fs, path::Path, process::Command};
 
 const BASE: &str = "https://huggingface.co/rikai-translate/Rikai-Chinese-English-Translation-0.5B-GGUF/resolve/c99633c68181657a7dfc3abb3d88001e5114aacd";
 const MODEL: &str = "Rikai-Chinese-English-Translation-0.5B-Q4_K_M.gguf";
@@ -48,7 +49,7 @@ fn is_right(file: &Path) -> Res<bool> {
     Ok(hash.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>() == SHA256)
 }
 
-pub fn run(config: &Config) -> Res<()> {
+pub fn run(config: &Config, accepted: bool) -> Res<()> {
     let model = &config.model;
     if model.exists() {
         if is_right(model)? {
@@ -62,17 +63,30 @@ pub fn run(config: &Config) -> Res<()> {
         .into());
     }
     let folder = model.parent().ok_or("the path of the model has no folder")?;
+    println!("sokuvert uses a translation model by rikai LLC, which has its own license.");
+    println!("It is free for personal use and study, and for people and organizations with a yearly revenue of up to");
+    println!("US$300,000. Others need a commercial license. By downloading the model you accept the license:");
+    println!("{BASE}/LICENSE\n");
+    if !accepted {
+        if !std::io::stdin().is_terminal() {
+            return Err("to accept the license without being asked, run: sokuvert setup --accept-license".into());
+        }
+        print!(
+            "Accept the license and download 306 MiB to {}? [y/N] ",
+            folder.display()
+        );
+        std::io::stdout().flush()?;
+        let mut answer = String::new();
+        std::io::stdin().read_line(&mut answer)?;
+        if !matches!(answer.trim(), "y" | "Y" | "yes" | "Yes") {
+            return Err("nothing was downloaded".into());
+        }
+    }
     fs::create_dir_all(folder)?;
-    println!(
-        "Downloading the translation model by rikai LLC (306 MiB) to {}",
-        folder.display()
-    );
-    println!("It has its own license: free for personal use, and for organizations up to US$300,000 revenue a year.");
     let license = folder.join("LICENSE.rikai");
     if !license.exists() {
         download("LICENSE", &license)?;
     }
-    println!("The full text is in {}", license.display());
     let part = model.with_extension("part");
     if !part.exists() || fs::metadata(&part)?.len() < SIZE {
         download(MODEL, &part)?;

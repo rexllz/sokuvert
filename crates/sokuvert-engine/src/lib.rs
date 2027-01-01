@@ -269,7 +269,10 @@ impl Translator {
                 }
             }
             while !stop && shown < pieces.len() {
-                let part = std::mem::take(&mut waiting[shown]);
+                // White space waits for the text behind it, because the model sometimes ends with an empty line.
+                let end = waiting[shown].trim_end().len();
+                let space = waiting[shown].split_off(end);
+                let part = std::mem::replace(&mut waiting[shown], space);
                 if !part.is_empty() {
                     if report.first_word.is_zero() {
                         report.first_word = start.elapsed();
@@ -513,7 +516,7 @@ mod tests {
         let mut t = model();
         for text in texts {
             let (out, report) = all(&mut t, text);
-            assert!(report.complete && !out.is_empty());
+            assert!(report.complete && !out.is_empty() && out.trim() == out);
             assert_eq!(out, all(&mut model(), text).0, "{text}");
         }
         all(&mut t, long);

@@ -1,0 +1,44 @@
+# Contributing to sokuvert
+
+For a bug report, include the compositor and its version, the processor, the
+command and what happened instead. If a translation is wrong, add the text and
+what you expected. Use invented or public text, not private messages. If the
+panel does not appear, run `sokuvert stop` and then `sokuvert serve` in a
+terminal, press the shortcut again and add what it prints. Report security
+problems [privately](SECURITY.md).
+
+## Where things are
+
+| Path | What it does |
+| --- | --- |
+| `crates/sokuvert-engine` | Loads and runs the model. [How it works](docs/engine.md) |
+| `crates/sokuvert/src/app.rs`, `app/events.rs` | The background program, the panel, keys, pointer and clipboard |
+| `crates/sokuvert/src/text.rs` | Fonts, line breaks and drawing |
+| `crates/sokuvert/src/field.rs` | Editing in the typing field |
+| `crates/sokuvert/src/worker.rs` | The thread that translates |
+| `crates/sokuvert/src/setup.rs` | The download of the model |
+
+## Check a change
+
+These run without a desktop and without the model:
+
+```sh
+cargo fmt --all --check
+cargo clippy --locked --workspace --all-targets -- -D warnings
+cargo test --locked --workspace
+```
+
+After a change to the engine, also run the tests that need the model:
+
+```sh
+SOKUVERT_MODEL=~/.local/share/sokuvert/rikai-0.5b-q4_k_m.gguf \
+    cargo test --release --locked --workspace -- --include-ignored
+```
+
+A faster kernel must give exactly the same bits as the plain one. Measure
+before and after with the [example](docs/engine.md#measure-it), on a quiet computer.
+
+For a change to the panel, try it on a Wayland session and say what you tried:
+select and copy, click elsewhere, type with an input method, and a text that is
+longer than the screen. Rules for single programs or window titles do not
+belong here. Keep both READMEs true.

@@ -125,7 +125,8 @@ fn run() -> Res<()> {
         [] => show(Order::Selection),
         ["type"] => show(Order::Type),
         ["print", ..] => print(&args[1..]),
-        ["setup"] => setup::run(&Config::load()?),
+        ["setup"] => setup::run(&Config::load()?, false),
+        ["setup", "--accept-license"] => setup::run(&Config::load()?, true),
         ["stop"] => send(Order::Stop).map(|_| ()),
         ["serve"] => app::serve(Config::load()?, &socket()?),
         ["-h" | "--help" | "help"] => {
