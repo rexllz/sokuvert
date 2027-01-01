@@ -264,6 +264,7 @@ impl App {
 
     fn open(&mut self, typing: bool) {
         self.close();
+        let mistake = self.reload().err();
         let selected = (!typing).then(|| self.read(self.primary.clone()));
         if let (Some(Ok(text)), Some(other)) = (&selected, &self.config.other)
             && Language::is_other(text)
@@ -322,6 +323,7 @@ impl App {
             waiting: false,
         };
         match selected {
+            _ if mistake.is_some() => view.note = mistake.map(|e| e.to_string()),
             None => {}
             Some(Ok(text)) if !text.trim().is_empty() => {
                 view.source = text.trim().replace("\r\n", "\n");
@@ -331,6 +333,17 @@ impl App {
             Some(Err(e)) => view.note = Some(format!("The selected text could not be read: {e}")),
         }
         self.view = Some(view);
+    }
+
+    /// Reads the settings again, so that a change counts from the next panel on.
+    fn reload(&mut self) -> Res<()> {
+        let new = Config::load()?;
+        if (&new.model, new.threads) != (&self.config.model, self.config.threads) {
+            self.worker.cancel();
+            self.worker = Worker::start(new.model.clone(), new.threads)?;
+        }
+        self.config = new;
+        Ok(())
     }
 
     fn close(&mut self) {

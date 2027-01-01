@@ -79,7 +79,7 @@ Alt+Shift+T repeat=false { spawn "sokuvert" "type"; }
 
 ## 设置
 
-设置都是可选的，写在 `~/.config/sokuvert/config`，执行 `sokuvert stop` 后生效。
+设置都是可选的，写在 `~/.config/sokuvert/config`，下次打开小窗时生效。
 
 ```ini
 # dark 深色，light 浅色，auto 跟随桌面

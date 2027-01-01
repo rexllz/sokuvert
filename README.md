@@ -97,8 +97,8 @@ model and give poor results.
 
 ## Settings
 
-All settings are optional and go into `~/.config/sokuvert/config`. They apply
-after `sokuvert stop`.
+All settings are optional and go into `~/.config/sokuvert/config`. A change
+counts from the next time the panel opens.
 
 ```ini
 # dark, light, or auto to follow the desktop
