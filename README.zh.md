@@ -59,13 +59,24 @@ sokuvert print "この店はどこですか。"
 
 如果终端找不到 `sokuvert`，就把 `~/.local/bin` 加入 `PATH`。也可以用较新的稳定版 Rust 自己编译：`cargo install --locked --git https://github.com/rexllz/sokuvert sokuvert`。
 
+Arch Linux 可以让 pacman 管理 sokuvert。先打包安装，再从 `sokuvert setup` 继续：
+
+```sh
+sudo pacman -S --needed git base-devel
+git clone --depth 1 https://github.com/rexllz/sokuvert.git
+cd sokuvert/packaging/arch
+makepkg -si
+```
+
+[打包配方](packaging/arch/PKGBUILD)会以当前用户编译已发布的版本、跑一遍测试，安装时才要求输入密码。如果 `~/.local/bin` 里有以前装的，请先删掉。
+
 完全卸载：
 
 ```sh
 sokuvert set icon off
 sokuvert set shortcut default   # 设置过 shortcut-type 和 shortcut-captions 的话，也这样取消
 sokuvert stop
-rm ~/.local/bin/sokuvert        # 自己编译的用：cargo uninstall sokuvert
+rm ~/.local/bin/sokuvert        # 自己编译的用：cargo uninstall sokuvert，Arch 软件包用：sudo pacman -R sokuvert
 rm -r ~/.local/share/sokuvert   # 模型和语言设置
 ```
 

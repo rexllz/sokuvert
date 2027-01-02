@@ -1,0 +1,43 @@
+# Maintainer: rexllz <rexllz at users dot noreply dot github dot com>
+pkgname=sokuvert
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Offline translator and live subtitles for Wayland, for text selected in any program"
+arch=('x86_64')
+url="https://github.com/rexllz/sokuvert"
+license=('MIT')
+depends=('curl' 'fontconfig' 'glibc' 'libgcc' 'libxkbcommon' 'tar')
+makedepends=('cargo')
+optdepends=('noto-fonts: read most languages'
+            'noto-fonts-cjk: read Chinese, Japanese and Korean'
+            'pipewire: live subtitles'
+            'wl-clipboard: copy a translation')
+# Without it makepkg also installs sokuvert-debug, which stays behind when the package is removed.
+options=('!debug')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('56c550ddf2753a24a82bd14cd67910bdefa898c2a34e69ca7532ff28171c8477')
+
+prepare() {
+  cd "$pkgname-$pkgver"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc --print host-tuple)"
+}
+
+build() {
+  cd "$pkgname-$pkgver"
+  export RUSTUP_TOOLCHAIN=stable CARGO_TARGET_DIR=target
+  cargo build --frozen --release
+}
+
+check() {
+  cd "$pkgname-$pkgver"
+  export RUSTUP_TOOLCHAIN=stable CARGO_TARGET_DIR=target
+  cargo test --frozen --release
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  install -Dm755 target/release/sokuvert -t "$pkgdir/usr/bin/"
+  install -Dm644 LICENSE THIRD-PARTY-LICENSES.txt -t "$pkgdir/usr/share/licenses/$pkgname/"
+  install -Dm644 README.md SECURITY.md -t "$pkgdir/usr/share/doc/$pkgname/"
+}

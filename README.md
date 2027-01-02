@@ -71,13 +71,25 @@ whether your desktop can show the panel.
 If your shell does not find `sokuvert`, add `~/.local/bin` to your `PATH`. To build it yourself instead, you need a recent
 stable Rust toolchain: `cargo install --locked --git https://github.com/rexllz/sokuvert sokuvert`.
 
+On Arch Linux you can let pacman manage sokuvert. Build a package, then go on with `sokuvert setup`:
+
+```sh
+sudo pacman -S --needed git base-devel
+git clone --depth 1 https://github.com/rexllz/sokuvert.git
+cd sokuvert/packaging/arch
+makepkg -si
+```
+
+[The recipe](packaging/arch/PKGBUILD) compiles the released version as your user, runs its tests and then asks for your password to install it.
+Remove an earlier copy in `~/.local/bin` first.
+
 To remove everything again:
 
 ```sh
 sokuvert set icon off
 sokuvert set shortcut default   # the same for shortcut-type and shortcut-captions, if you set them
 sokuvert stop
-rm ~/.local/bin/sokuvert        # or: cargo uninstall sokuvert
+rm ~/.local/bin/sokuvert        # or: cargo uninstall sokuvert, or: sudo pacman -R sokuvert
 rm -r ~/.local/share/sokuvert   # the models and your language
 ```
 

@@ -1,0 +1,4 @@
+# Downloads and build results of makepkg
+*
+!.gitignore
+!PKGBUILD
