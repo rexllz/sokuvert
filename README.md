@@ -247,7 +247,7 @@ The models are not part of this repository and have their own licenses. The tran
 Apache License 2.0. This project is not affiliated with Tencent.
 
 Subtitles use [X-ASR](https://github.com/Gilgamesh-J/X-ASR), converted by
-[k2-fsa](https://github.com/k2-fsa/sherpa-onnx), under the Apache License 2.0. Those in Japanese and Korean use
+[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) from k2-fsa, under the Apache License 2.0. Those in Japanese and Korean use
 [SenseVoice Small](https://github.com/FunAudioLLM/SenseVoice) by FunASR, Alibaba Group, also converted by k2-fsa, under the
 [FunASR Model License](https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE).
 

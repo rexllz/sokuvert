@@ -199,6 +199,6 @@ Copyright (c) 2026 rexllz。代码使用 [MIT 许可](LICENSE)。
 
 模型都不在这个仓库里，各有自己的许可。翻译模型是腾讯的 [Hy-MT3 1.8B](https://huggingface.co/tencent/Hy-MT3-1.8B)，用的是 AngelSlim 制作的[每个权重 2 位的版本](https://huggingface.co/AngelSlim/Hy-MT3-1.8B-2bit-GGUF)，采用 Apache License 2.0。本项目与腾讯没有关联。
 
-字幕使用 [X-ASR](https://github.com/Gilgamesh-J/X-ASR)，由 [k2-fsa](https://github.com/k2-fsa/sherpa-onnx) 转换格式，采用 Apache License 2.0。日语和韩语字幕使用阿里巴巴 FunASR 的 [SenseVoice Small](https://github.com/FunAudioLLM/SenseVoice)，同样由 k2-fsa 转换格式，采用 [FunASR Model License](https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE)。
+字幕使用 [X-ASR](https://github.com/Gilgamesh-J/X-ASR)，由 k2-fsa 的 [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) 转换格式，采用 Apache License 2.0。日语和韩语字幕使用阿里巴巴 FunASR 的 [SenseVoice Small](https://github.com/FunAudioLLM/SenseVoice)，同样由 k2-fsa 转换格式，采用 [FunASR Model License](https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE)。
 
 如果你的项目基于它，请注明：`Based on [sokuvert](https://github.com/rexllz/sokuvert) by rexllz`
