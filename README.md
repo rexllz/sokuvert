@@ -19,7 +19,7 @@
 
 ## What is sokuvert?
 
-Read text in another language without leaving the program you are in.
+An offline translator for Linux. Read text in another language without leaving the program you are in.
 
 1. **Select** text anywhere.
 2. **Press** your shortcut, or click the icon next to the text. The translation appears next to the pointer.
